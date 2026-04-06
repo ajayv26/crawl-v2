@@ -1,0 +1,53 @@
+retailer_id: "aldi-sued"
+display_name: "ALDI Süd"
+strategy: "pdf-browser"
+enabled: true
+priority: 2
+schedule: "0 7 * * *"
+
+# ALDI Süd pages vary by country, but flyer pages expose a visible download
+# control that points to PDF files. pdf-browser only keeps flyers with that control.
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: "a[href*='folder'], a[href*='flyer'], a[href*='prospekt'], a[href*='prospekte'], a[href*='catalog'], a[href*='leaflet'], a[href*='view.publitas.com'], a[href*='catalogues.']"
+  selectors_version: "2026-04-01"
+  scroll_trigger: true
+  scroll_wait_ms: 3000
+  scroll_cycles: 2
+  scroll_steps: 12
+  timeout_ms: 40000
+  navigation_strategy: "networkidle"
+  rate_limit_ms: 300
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  at:
+    catalog_url: "https://www.hofer.at/de/aktionen/folder.html"
+    # Operated as "Hofer" in Austria
+
+  de:
+    catalog_url: "https://www.aldi-sued.de/de/angebote.html"
+
+  gb:
+    catalog_url: "https://www.aldi.co.uk/offers"
+
+  ch:
+    catalog_url: "https://www.aldi-suisse.ch/de/angebote"
+
+  hu:
+    catalog_url: "https://www.aldi.hu/hu/akciok"
+
+  it:
+    catalog_url: "https://www.aldi.it/volantino"
+
+  es:
+    catalog_url: "https://www.aldi.es/ofertas"

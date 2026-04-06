@@ -1,0 +1,27 @@
+retailer_id: "delsol"
+display_name: "Del Sol"
+strategy: "publitas-api"
+enabled: true
+priority: 2
+schedule: "0 7 * * *"
+
+extraction:
+  api_endpoint: "https://services.publitas.com/grupo-comercial/rest2-wrapper/publications"
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: ""
+  selectors_version: "2026-04-03"
+  selector_baseline_score: 1.0
+  timeout_ms: 30000
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  mx:
+    catalog_url: "https://services.publitas.com/grupo-comercial/rest2-wrapper/publications"

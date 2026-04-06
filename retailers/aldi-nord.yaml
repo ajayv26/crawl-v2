@@ -1,0 +1,57 @@
+retailer_id: "aldi-nord"
+display_name: "ALDI Nord"
+strategy: "image-api"
+enabled: true
+priority: 2
+schedule: "0 7 * * *"
+
+extraction:
+  magazine_host: "magazine.aldi-nord.de"
+  auth_type: "none"
+  auth_config: {}
+  output_type: "images"
+  image_format: "jpeg"
+  selectors:
+    flyer_links: "a[href*='/prospekte/']"
+  selectors_version: "2026-04-01"
+  selector_baseline_score: 1.0
+  scroll_trigger: false
+  scroll_wait_ms: 2000
+  scroll_cycles: 1
+  scroll_steps: 5
+  timeout_ms: 40000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 300
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 10
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  # ── ACTIVE ──────────────────────────────────────────────────────────────────
+
+  de:
+    catalog_url: "https://www.aldi-nord.de/prospekte"
+    # magazine_host falls back to extraction.magazine_host: magazine.aldi-nord.de
+
+  nl:
+    catalog_url: "https://www.aldi.nl/folders"
+    magazine_host: "folder.aldi.nl"
+    flyer_path_prefix: "/folders/"
+
+  # fr:
+  #   catalog_url: "https://www.aldi-nord.fr/catalogues"
+  #   magazine_host: "catalogues.aldi-nord.fr"
+  #   flyer_path_prefix: "/catalogue/"
+
+  # ── NOT YET VERIFIED — comment in and add magazine_host once confirmed ──────
+
+  # be-fr:  https://www.aldi.be/fr/magazine  (Belgium French — viewer loads dynamically)
+  # be-nl:  https://www.aldi.be/nl/magazine  (Belgium Dutch)
+  # lu-de:  https://www.aldi.lu/de/aktuell/prospekte  (Luxembourg German)
+  # lu-fr:  https://www.aldi.lu/fr/actuel/catalogues  (Luxembourg French)
+  # pl:     https://www.aldi.pl/gazetka  (Poland — structure differs)
+  # pt:     https://www.aldi.pt/folheto  (Portugal)
+  # dk:     https://www.aldi.dk/tilbudsavis  (Denmark)

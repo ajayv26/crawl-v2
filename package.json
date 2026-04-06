@@ -1,0 +1,28 @@
+{
+  "name": "multi-retailer-crawler",
+  "version": "1.0.0",
+  "description": "Config-driven, plugin-based multi-retailer web crawler",
+  "main": "dist/app/main.js",
+  "type": "commonjs",
+  "scripts": {
+    "list": "ts-node --transpile-only src/app/main.ts list",
+    "crawl": "ts-node --transpile-only src/app/main.ts crawl",
+    "schedule": "ts-node --transpile-only src/app/main.ts schedule",
+    "discover": "ts-node --transpile-only src/cli/discover.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "axios": "^1.13.6",
+    "js-yaml": "^4.1.0",
+    "node-cron": "^3.0.3",
+    "playwright": "^1.41.0"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^20.0.0",
+    "@types/node-cron": "^3.0.11",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.4.0"
+  }
+}

@@ -1,0 +1,66 @@
+retailer_id: "lidl"
+display_name: "Lidl"
+strategy: "pdf-api"
+enabled: true
+priority: 2
+schedule: "0 6 * * *"
+
+extraction:
+  api_endpoint: "https://endpoints.leaflets.schwarz/v4/flyer"
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: "a[href*='/l/prospekte/'], a[href*='/l/'][href*='/ar/']"
+    title: "h1, [class*='title'], [class*='heading']"
+    date_start: "[class*='date'], time"
+    date_end: "[class*='date'], [class*='valid']"
+  selectors_version: "2026-04-01"
+  selector_baseline_score: 1.0
+  scroll_trigger: true
+  scroll_wait_ms: 3500
+  scroll_cycles: 2
+  scroll_steps: 10
+  timeout_ms: 40000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 200
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://www.lidl.de/c/online-prospekte/s10005610"
+  ro:
+    catalog_url: "https://www.lidl.ro/c/cataloage-online/s10019911"
+  fr:
+    catalog_url: "https://www.lidl.fr/c/catalogues-en-ligne/s10017753"
+  at:
+    catalog_url: "https://www.lidl.at/c/prospekte"
+  ch:
+    catalog_url: "https://www.lidl.ch/c/de-CH/werbeprospekte-als-pdf/s10019683"
+  cz:
+    catalog_url: "https://www.lidl.cz/c/akcni-letak/s10008644"
+  dk:
+    catalog_url: "https://www.lidl.dk/c/tilbudsavis/s10013730"
+  fi:
+    catalog_url: "https://www.lidl.fi/c/tarjouslehdet/s10019134"
+  gb:
+    catalog_url: "https://www.lidl.co.uk/c/online-leaflets/s10023175"
+  ie:
+    catalog_url: "https://www.lidl.ie/c/online-leaflets/s10020358"
+  it:
+    catalog_url: "https://www.lidl.it/c/volantino-lidl/s10018048"
+  nl:
+    catalog_url: "https://www.lidl.nl/c/service-contact-folders/s10008124"
+  pl:
+    catalog_url: "https://www.lidl.pl/c/nasze-gazetki/s10008614"
+  pt:
+    catalog_url: "https://www.lidl.pt/c/folhetos/s10020672"
+  es:
+    catalog_url: "https://www.lidl.es/c/descubre-nuevas-ofertas-cada-semana-folletos-lidl/s10087402"
+  hu:
+    catalog_url: "https://www.lidl.hu/c/szorolap/s10013623"
