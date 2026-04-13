@@ -325,6 +325,7 @@ async function main(): Promise<void> {
   renderHeader(args.url, report, elapsed);
   renderNetwork(report.networkFindings);
   renderDom(report);
+  renderDownloads(report);
   renderScores(report.strategyScores);
   renderSelectors(report.validatedSelectors);
   renderRecommendation(report);
@@ -356,20 +357,22 @@ async function main(): Promise<void> {
     if (!existsSync(outputDir)) mkdirSync(outputDir, { recursive: true });
 
     if (existsSync(outputPath)) {
-      // Keep at most 3 backups per retailer — prune oldest so that after the new
-      // backup below is created there are never more than 3 backups on disk.
-      // (existing.length - 2) items deleted → 2 kept → +1 new = 3 total.
+      // Backups go into retailers/.backups/ (gitignored) so they never appear in
+      // git status. Keep at most 3 per retailer — prune oldest when over limit.
+      const backupsDir = join(outputDir, '.backups');
+      if (!existsSync(backupsDir)) mkdirSync(backupsDir, { recursive: true });
+
       const stem = `${retailerId}.backup-`;
-      const existing = readdirSync(outputDir)
+      const existing = readdirSync(backupsDir)
         .filter((f) => f.startsWith(stem) && f.endsWith('.yaml'))
         .sort(); // lexicographic = chronological (timestamp suffix)
       if (existing.length >= 3) {
         const toDelete = existing.slice(0, existing.length - 2);
         for (const old of toDelete) {
-          try { unlinkSync(join(outputDir, old)); } catch { /* ignore */ }
+          try { unlinkSync(join(backupsDir, old)); } catch { /* ignore */ }
         }
       }
-      const backup = outputPath.replace('.yaml', `.backup-${Date.now()}.yaml`);
+      const backup = join(backupsDir, `${retailerId}.backup-${Date.now()}.yaml`);
       copyFileSync(outputPath, backup);
       out(`\n${y(`⚠  Existing config backed up to: ${backup}`)}`);
     }

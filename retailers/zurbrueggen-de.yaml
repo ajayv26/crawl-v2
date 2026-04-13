@@ -1,0 +1,16 @@
+retailer_id: zurbrueggen-de
+display_name: Zurbrüggen DE
+strategy: pdf-browser
+enabled: false
+priority: 5
+schedule: "0 10 * * 0"
+regions:
+  de:
+    region_id: de
+    catalog_url: "https://www.zurbrueggen.de/prospekte/"
+extraction:
+  selectors_version: "2026-04-13"
+  selectors:
+    flyer_links: 'a[href*="/fileadmin/redakteur_upload/Filialen/Prospekte/"][href$="/index.html"], a[href*="/prospekte/"]'
+  wait_for_selector: 'a[href*="/prospekte/"]'
+  timeout_ms: 35000

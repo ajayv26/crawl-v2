@@ -2,6 +2,7 @@ import type { Page } from 'playwright';
 import type { RetailerConfig } from '../models/types';
 import type { ILogger } from '../core/interfaces/ILogger';
 import { SelectorEngine } from './SelectorEngine';
+import { CONSENT_ACCEPT_SELECTORS } from '../discovery/signals';
 
 function absoluteUrl(href: string, base: string): string {
   try {
@@ -67,19 +68,14 @@ export class ScrollingNavigator {
     }
 
     // Dismiss common cookie consent banners so link discovery isn't blocked.
+    // Uses the shared selector list from signals.ts — edit there to cover new CMPs.
     await page
-      .evaluate(() => {
-        const selectors = [
-          '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll',
-          '[id*="accept"][id*="cookie"]',
-          '[class*="accept"][class*="cookie"]',
-          'button[aria-label*="Accept"]',
-        ];
-        for (const sel of selectors) {
+      .evaluate((sels: readonly string[]) => {
+        for (const sel of sels) {
           const el = document.querySelector<HTMLElement>(sel);
-          if (el) { el.click(); return; }
+          if (el && (el as HTMLElement).offsetParent !== null) { el.click(); return; }
         }
-      })
+      }, CONSENT_ACCEPT_SELECTORS as string[])
       .catch(() => undefined);
 
     if (wait_for_selector) {

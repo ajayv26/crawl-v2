@@ -13,6 +13,7 @@ import type { ILogger } from '../../core/interfaces/ILogger';
 import { RetryEngine } from '../../primitives/RetryEngine';
 import { ScrollingNavigator } from '../../primitives/ScrollingNavigator';
 import { newStealthContext } from '../../primitives/stealth';
+import { CONSENT_ACCEPT_SELECTORS } from '../../discovery/signals';
 import {
   type DownloadProbeResult,
   scanPageForPdfDownload,
@@ -202,31 +203,14 @@ export class PdfBrowserStrategy implements IExtractionStrategy {
       });
 
       // Dismiss common cookie consent banners before scanning.
-      // Cookiebot (used by biomarkt.de, etc.) injects a consent dialog that
-      // obscures the page and prevents link discovery.
+      // Uses the shared selector list from signals.ts — edit there to cover new CMPs.
       await page
-        .evaluate(() => {
-          const selectors = [
-            // Usercentrics
-            '[data-testid="uc-accept-all-button"]',
-            // OneTrust
-            '#onetrust-accept-btn-handler',
-            // Cookiebot
-            '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll',
-            // Consentmanager (POCO, etc.)
-            '#cmpbntyestxt',
-            '.cmpboxbtnyes',
-            '[id*="cmpbntyes"]',
-            // Generic patterns
-            '[id*="accept"][id*="cookie"]',
-            '[class*="accept"][class*="cookie"]',
-            'button[aria-label*="Accept"]',
-          ];
-          for (const sel of selectors) {
+        .evaluate((sels: readonly string[]) => {
+          for (const sel of sels) {
             const el = document.querySelector<HTMLElement>(sel);
-            if (el) { el.click(); return; }
+            if (el && (el as HTMLElement).offsetParent !== null) { el.click(); return; }
           }
-        })
+        }, CONSENT_ACCEPT_SELECTORS as string[])
         .catch(() => undefined);
 
       // If a wait_for_selector is configured, wait for it before scanning.
@@ -270,6 +254,21 @@ export class PdfBrowserStrategy implements IExtractionStrategy {
       const popupResult = await this.probePopupFlow(page, config);
       if (popupResult?.pdfUrl) {
         return popupResult;
+      }
+
+      // Last resort: retailer-specific download button override selector.
+      // Useful for viewers that use <div> elements instead of <a>/<button>
+      // (e.g. the Ostermann pageflip viewer with <div id="b-download">).
+      const customSel = config.extraction.download_button_selector;
+      if (customSel && !result.pdfUrl) {
+        const customIntercepted = await this.interceptClickBySelectorAndCapture(
+          page,
+          customSel,
+          flyerPageUrl,
+        );
+        if (customIntercepted) {
+          return { ...result, hasDownloadButton: true, pdfUrl: customIntercepted };
+        }
       }
 
       return result;
@@ -512,6 +511,46 @@ export class PdfBrowserStrategy implements IExtractionStrategy {
       }
     }
     return imageUrls;
+  }
+
+  /**
+   * Clicks an element identified by a retailer-specific CSS selector and
+   * captures the resulting download URL or PDF navigation URL.
+   * Used as a final fallback when the generic download-button heuristic fails
+   * (e.g. the Ostermann pageflip viewer uses <div id="b-download">).
+   */
+  private async interceptClickBySelectorAndCapture(
+    page: import('playwright').Page,
+    selector: string,
+    flyerPageUrl: string,
+  ): Promise<string | null> {
+    try {
+      await page.waitForSelector(selector, { timeout: 8_000 });
+    } catch {
+      return null; // button not present on this page
+    }
+
+    try {
+      // Use Playwright's native click (real pointer event with coordinates)
+      // rather than synthetic JS click for custom viewer toolbars.
+      const downloadPromise = page.waitForEvent('download', { timeout: 10_000 });
+      await page.click(selector, { timeout: 5_000 });
+
+      const download = await downloadPromise.catch(() => null);
+      if (download) {
+        await download.cancel().catch(() => undefined);
+        return download.url();
+      }
+
+      // Fallback: click may have navigated to a direct PDF URL.
+      const newUrl = page.url();
+      if (newUrl !== flyerPageUrl && /\.pdf([?#].*)?$/i.test(newUrl)) {
+        return newUrl;
+      }
+    } catch {
+      // Best effort only.
+    }
+    return null;
   }
 
   /**

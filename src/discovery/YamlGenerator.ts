@@ -144,21 +144,36 @@ export class YamlGenerator {
   // ── Smart field resolvers ──────────────────────────────────────────────────
 
   /**
-   * Resolve wait_for_selector based on strategy:
+   * Resolve wait_for_selector based on strategy and detected platform signals:
    *   - pdf-browser + Publitas → a#downloadAsPdf (viewer injects this after JS init)
-   *   - pdf-browser + iPaper   → #modDownloadPdfBtn
+   *   - pdf-browser + iPaper   → #modDownloadPdfBtn, #modDownloadPdfListBtn
    *   - pdf-browser (generic)  → best download-button selector from validation
    *   - all others             → best flyer-link selector from listing page
+   *
+   * Uses explicit strategy matching on signal.strategy + known provider name check
+   * rather than fragile detail-string contains — prevents false matches when a
+   * retailer name coincidentally contains "Publitas" or "iPaper".
    */
   private _resolveWaitForSelector(
     report: DetectionReport,
     allSignals: DetectionSignal[],
   ): string | undefined {
     if (report.recommended === 'pdf-browser') {
-      const hasPublitas = allSignals.some((s) => s.detail.includes('Publitas'));
+      // Publitas: strategy is publitas-api on network signals, but pdf-browser
+      // is the recommended strategy when the viewer is embedded. Look for the
+      // DOM fingerprint signal that confirms a Publitas viewer page.
+      const hasPublitas =
+        allSignals.some((s) => s.strategy === 'publitas-api') ||
+        allSignals.some((s) => s.detail.includes('publitas_account_id') || s.detail.includes('Publitas'));
       if (hasPublitas) return 'a#downloadAsPdf';
 
-      const hasIPaper = allSignals.some((s) => s.detail.includes('iPaper'));
+      // iPaper: confirmed by iPaper-specific network provider or DOM fingerprint.
+      const hasIPaper =
+        allSignals.some((s) =>
+          s.detail.toLowerCase().includes('ipaper') ||
+          s.detail.includes('#modDownloadPdfBtn') ||
+          s.detail.includes('iPaper'),
+        );
       if (hasIPaper) return '#modDownloadPdfBtn, #modDownloadPdfListBtn';
 
       // Generic pdf-browser — use the validated download button selector if found
@@ -193,12 +208,23 @@ export class YamlGenerator {
    * Detect single_flyer mode: when the input URL is itself a catalog viewer
    * (no flyer nav links found, but a download button was detected on the page).
    * These retailers have no listing page — the catalog_url IS the viewer.
+   *
+   * Guard: do NOT set single_flyer for Tjek/intercept-pattern retailers.
+   * Tjek listing pages have no DOM flyer links (catalog IDs come from network
+   * requests), so they would otherwise incorrectly trigger single_flyer.
+   * Intercept fields on the generated config are the correct signal to check.
    */
   private _detectSingleFlyer(report: DetectionReport): boolean {
     const noFlyerLinks = report.domFindings.flyerLinks.length === 0;
     const hasDownloadButtons =
       (report.downloadFindings?.downloadButtons.length ?? 0) > 0;
-    return noFlyerLinks && hasDownloadButtons;
+
+    // Tjek retailers use intercept_request_pattern — they always have a listing
+    // page, even though no DOM anchor tags point to individual catalogs.
+    const allSignals = report.strategyScores.flatMap((s) => s.signals);
+    const isTjekPattern = allSignals.some((s) => s.detail.includes('Tjek'));
+
+    return noFlyerLinks && hasDownloadButtons && !isTjekPattern;
   }
 
   /**

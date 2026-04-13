@@ -1,0 +1,16 @@
+retailer_id: moebel-martin-de
+display_name: Möbel Martin DE
+strategy: pdf-browser
+enabled: false
+priority: 5
+schedule: "0 9 * * 0"
+regions:
+  de:
+    region_id: de
+    catalog_url: "https://aktuelles.moebel-martin.de/aktuelles/prospekte.php?lang=de"
+extraction:
+  selectors_version: "2026-04-13"
+  selectors:
+    flyer_links: 'a[href*="/bk/"][href$="/index.html"], a[href*="/angebote/prospekte/"], a[href*="prospekte.php"]'
+  wait_for_selector: 'a[href*="prospekte.php"], a[href*="/bk/"]'
+  timeout_ms: 35000

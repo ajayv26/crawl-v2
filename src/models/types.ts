@@ -102,6 +102,15 @@ export interface RetailerExtractionConfig {
   readonly user_agent?: UserAgentMode;
   readonly proxy_required?: boolean;
   readonly proxy_pool?: ProxyPool;
+  /**
+   * CSS selector for a site-specific download button that the generic probe
+   * cannot detect (e.g. a <div> without role="button" or keyword text).
+   * When set and the generic scan finds no download button, `PdfBrowserStrategy`
+   * will click this element and intercept the resulting download or navigation.
+   *
+   * Example (Ostermann pageflip viewer): "#b-download"
+   */
+  readonly download_button_selector?: string;
 }
 
 export interface RetailerConfig {

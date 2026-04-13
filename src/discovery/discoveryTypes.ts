@@ -47,7 +47,6 @@ export interface ImageGalleryFinding {
 
 export interface IframeFinding {
   src: string;
-  knownProvider?: string;
 }
 
 export interface DomFindings {

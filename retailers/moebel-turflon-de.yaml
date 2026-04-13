@@ -1,0 +1,16 @@
+retailer_id: moebel-turflon-de
+display_name: Möbel Turflon DE
+strategy: pdf-browser
+enabled: false
+priority: 5
+schedule: "0 12 * * 0"
+regions:
+  de:
+    region_id: de
+    catalog_url: "https://www.moebel-turflon.de/prospekt/"
+extraction:
+  selectors_version: "2026-04-13"
+  selectors:
+    flyer_links: 'a[href*="prospekte.moebel-turflon.de"], a[href*="view.publitas.com"]'
+  download_button_selector: "#downloadAsPdf"
+  timeout_ms: 40000

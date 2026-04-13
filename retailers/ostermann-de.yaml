@@ -1,0 +1,17 @@
+retailer_id: ostermann-de
+display_name: Ostermann DE
+strategy: pdf-browser
+enabled: false
+priority: 5
+schedule: "0 11 * * 0"
+regions:
+  de:
+    region_id: de
+    catalog_url: "https://www.ostermann.de/prospekte/"
+extraction:
+  selectors_version: "2026-04-13"
+  selectors:
+    flyer_links: 'a[href*="/webcatalog/"][href$="/index.html"], a[href*="/media/pdf/"]'
+  wait_for_selector: 'a[href*="/webcatalog/"]'
+  download_button_selector: "#b-download"
+  timeout_ms: 40000

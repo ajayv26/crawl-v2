@@ -20,6 +20,9 @@ export class SelectorEngine {
   }
 
   async queryAll(page: Page, selectorList: string, attr: string): Promise<string[]> {
+    const merged: string[] = [];
+    const seen = new Set<string>();
+
     for (const sel of this.split(selectorList)) {
       try {
         const elements = await page.$$(sel);
@@ -30,13 +33,20 @@ export class SelectorEngine {
             attr === 'textContent' ? el.textContent() : el.getAttribute(attr),
           ),
         );
-        const filtered = values.filter((v): v is string => Boolean(v?.trim()));
-        if (filtered.length > 0) return filtered.map(v => v.trim());
+
+        for (const value of values) {
+          const trimmed = value?.trim();
+          if (!trimmed) continue;
+          if (seen.has(trimmed)) continue;
+          seen.add(trimmed);
+          merged.push(trimmed);
+        }
       } catch {
         this.logger.debug(`[SelectorEngine] Selector '${sel}' failed, trying next`);
       }
     }
-    return [];
+
+    return merged;
   }
 
   private split(selectorList: string): string[] {

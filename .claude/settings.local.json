@@ -92,7 +92,13 @@
       "Bash(curl -I -L --max-time 10 \"https://online.fliphtml5.com/myjhd/hkdf/files/export/complete.pdf\")",
       "Bash(curl -I -L --max-time 10 \"https://fliphtml5.com/download/myjhd/hkdf/\")",
       "Bash(grep -h \"retailer_id:\\\\|display_name:\\\\|strategy:\\\\|enabled:\\\\|discover_skip:\\\\|catalog_url:\" retailers/*.yaml)",
-      "Bash(cmd:*)"
+      "Bash(cmd:*)",
+      "Bash(ls retailers/*.backup-*)",
+      "Bash(rm retailers/*.backup-*.yaml)",
+      "Bash(rm -rf scripts/)",
+      "Bash(ls:*)",
+      "Bash(grep -E '\\\\.\\(png|json\\)$')",
+      "Bash(wc:*)"
     ]
   }
 }

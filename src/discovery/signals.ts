@@ -350,6 +350,44 @@ export const RESPONSE_SIGNALS: ResponseSignal[] = [
   },
 ];
 
+// ─── Shared Consent-Dismiss Selectors ────────────────────────────────────────
+//
+// Exported so ScrollingNavigator, PdfBrowserStrategy, and StrategyDetector all
+// use exactly the same list. Edit here once — no other file needs updating.
+
+export const CONSENT_ACCEPT_SELECTORS: readonly string[] = [
+  // Usercentrics (Lidl, REWE, ALDI, dm, many German retailers)
+  '[data-testid="uc-accept-all-button"]',
+  // OneTrust (global)
+  '#onetrust-accept-btn-handler',
+  '#accept-recommended-btn-handler',
+  // Cookiebot
+  '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll',
+  // Consentmanager (POCO, many German retailers)
+  '#cmpbntyestxt',
+  '.cmpboxbtnyes',
+  '[id*="cmpbntyes"]',
+  // German text patterns — most EU retailers in this system are German
+  'button:has-text("Allen zustimmen")',
+  'button:has-text("Alle akzeptieren")',
+  'button:has-text("Alle zustimmen")',
+  'button:has-text("Akzeptieren")',
+  'button:has-text("Zustimmen")',
+  // French
+  'button:has-text("Tout accepter")',
+  'button:has-text("Accepter tout")',
+  // English fallback
+  'button:has-text("Accept all")',
+  'button:has-text("Accept All")',
+  'button:has-text("Allow all cookies")',
+  'button:has-text("Allow all")',
+  // Generic data-attribute patterns
+  '[data-testid*="accept-all" i]',
+  '[data-cy*="accept" i]',
+  '[id*="accept-all" i]',
+  '[class*="accept-all" i]',
+];
+
 // ─── DOM Selector Candidates ──────────────────────────────────────────────────
 
 /** Selectors that typically point to flyer/catalog listing pages */

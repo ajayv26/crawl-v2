@@ -25,7 +25,7 @@ import { StrategyScorer } from './StrategyScorer';
 import { SelectorValidator } from './SelectorValidator';
 import { YamlGenerator } from './YamlGenerator';
 import { newStealthContext } from '../primitives/stealth';
-import { KNOWN_PROVIDERS } from './signals';
+import { KNOWN_PROVIDERS, CONSENT_ACCEPT_SELECTORS } from './signals';
 import type { DetectionReport, DetectionSignal, GeneratedRetailerConfig, ValidatedSelector } from './discoveryTypes';
 import type { DownloadButtonCandidate, DynamicPdfDownload } from './DownloadDetector';
 
@@ -36,44 +36,6 @@ interface CatalogExploreResult {
   /** Selectors validated on the catalog viewer page (e.g. a#downloadAsPdf) */
   catalogValidatedSelectors: ValidatedSelector[];
 }
-
-/**
- * EU GDPR consent dialog selectors — tried in priority order.
- * Covers: OneTrust, Cookiebot, Usercentrics, and plain-text German/French/English accept buttons.
- * Silent on failure — dialog may not exist or may already be dismissed.
- */
-const CONSENT_ACCEPT_SELECTORS: readonly string[] = [
-  // Usercentrics (Lidl, REWE, ALDI, dm, many German retailers)
-  '[data-testid="uc-accept-all-button"]',
-  // OneTrust (global)
-  '#onetrust-accept-btn-handler',
-  '#accept-recommended-btn-handler',
-  // Cookiebot
-  '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll',
-  // Consentmanager (POCO, many German retailers)
-  '#cmpbntyestxt',
-  '.cmpboxbtnyes',
-  '[id*="cmpbntyes"]',
-  // German text patterns — most EU retailers in this system are German
-  'button:has-text("Allen zustimmen")',
-  'button:has-text("Alle akzeptieren")',
-  'button:has-text("Alle zustimmen")',
-  'button:has-text("Akzeptieren")',
-  'button:has-text("Zustimmen")',
-  // French
-  'button:has-text("Tout accepter")',
-  'button:has-text("Accepter tout")',
-  // English fallback
-  'button:has-text("Accept all")',
-  'button:has-text("Accept All")',
-  'button:has-text("Allow all cookies")',
-  'button:has-text("Allow all")',
-  // Generic data-attribute patterns
-  '[data-testid*="accept-all" i]',
-  '[data-cy*="accept" i]',
-  '[id*="accept-all" i]',
-  '[class*="accept-all" i]',
-];
 
 /**
  * URL path segments that disqualify a link from being a catalog viewer page.
@@ -365,9 +327,15 @@ export class StrategyDetector {
       }
     }
 
-    // Deduplicate by URL, sort descending, return top `limit`
+    // Deduplicate by URL, sort descending, return top `limit`.
+    // If no candidate scored above zero (e.g. all links are same-domain with no
+    // recognisable path keywords), fall back to any non-negative candidates so that
+    // catalog exploration isn't silently skipped for retailers with unusual URL shapes.
+    const positives = scored.filter(({ score }) => score > 0);
+    const pool = positives.length > 0 ? positives : scored.filter(({ score }) => score >= 0);
+
     const seen = new Set<string>();
-    return scored
+    return pool
       .sort((a, b) => b.score - a.score)
       .filter(({ url }) => {
         if (seen.has(url)) return false;
