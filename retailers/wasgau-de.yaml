@@ -1,0 +1,53 @@
+retailer_id: "wasgau-de"
+display_name: "Wasgau"
+strategy: "pdf-browser"
+enabled: false
+discover_skip: true   # Cloudflare Enterprise-level bot protection: 0 hrefs, 0 scripts loaded
+priority: 3
+schedule: "0 6 * * 1"
+
+# STATUS: BLOCKED — Cloudflare bot protection.
+#
+# wasgau.de serves a Cloudflare challenge page to headless browsers:
+# only 1 network request is made (the document itself), 0 hrefs, 0 scripts.
+# Stealth mode does not bypass Cloudflare Enterprise-level protection.
+#
+# WASGAU uses 1000°ePaper CMS (1kcloud.com). The viewer URL changes weekly:
+#   https://wasgau-dlog.1kcloud.com/{epaperId}/
+#   PDF at: https://wasgau-dlog.1kcloud.com/{epaperId}/epaper/ausgabe.pdf
+#
+# WORKAROUNDS (choose one):
+#   A. Residential proxy — add proxy_required: true and a residential pool
+#      to bypass Cloudflare, then discover the current 1kcloud URL automatically.
+#   B. Manual weekly update — find the current epaperId in a real browser
+#      (Network tab on wasgau.de/handzettel), update catalog_url, set
+#      single_flyer: true, and run the crawl manually each week.
+#
+# MANUAL SETUP (option B):
+#   1. Open https://www.wasgau.de/faq-bereiche/handzettel/ in Chrome
+#   2. Find the redirect URL (wasgau-dlog.1kcloud.com/ep...) in the Network tab
+#   3. Update catalog_url below with the current epaperId, enable single_flyer
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: "a[href*='1kcloud.com'], a[href*='pdf'], a[href*='epaper']"
+  selectors_version: "2026-04-09"
+  selector_baseline_score: 0.0
+  scroll_trigger: false
+  timeout_ms: 45000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 400
+  retry_attempts: 1
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    # Replace ep... with current week's epaperId (see MANUAL SETUP above)
+    catalog_url: "https://www.wasgau.de/faq-bereiche/handzettel/"

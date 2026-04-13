@@ -1,0 +1,55 @@
+# ╔══════════════════════════════════════════════════════════════╗
+# ║  REWE — per-store Publitas viewer, pdf-browser strategy      ║
+# ╚══════════════════════════════════════════════════════════════╝
+#
+# HOW REWE WORKS:
+#   REWE has no central publications list. Each store has its own flyer
+#   served via a stable redirect URL:
+#     services.publitas.com/rewe/publications?wwident={store_id}&feature=download
+#   Playwright follows this redirect to the current Publitas viewer:
+#     view.publitas.com/rewe-markt/{publication_slug}/
+#   The viewer page contains a direct PDF link:
+#     <a id="downloadAsPdf" href="…view.publitas.com/89773/…/pdfs/….pdf">
+#
+# STRATEGY: pdf-browser + single_flyer: true
+#   single_flyer: true  → skips link-discovery, treats catalog_url as the
+#                          viewer page itself (no listing page to scrape).
+#   catalog_url          → the stable ?wwident redirect; always current week.
+#
+# TO ADD MORE STORES: add a new region entry with the store's wwident.
+# Find wwident from: rewe.de/angebote/{city}/{wwident}/{slug}/?market-flyer=active
+#
+# Publitas account ID: 89773
+
+retailer_id: "rewe-de"
+display_name: "REWE"
+strategy: "pdf-browser"
+enabled: false
+discover_skip: true   # single_flyer:true per-store setup — discover always flags strategy mismatch (detects publitas-api)
+priority: 2
+schedule: "0 6 * * 1"
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: ""
+  selectors_version: "2026-04-07"
+  selector_baseline_score: 1.0
+  scroll_trigger: false
+  wait_for_selector: "a#downloadAsPdf"
+  timeout_ms: 45000
+  navigation_strategy: "networkidle"
+  rate_limit_ms: 500
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de_osterholz:
+    catalog_url: "https://services.publitas.com/rewe/publications?wwident=241091&feature=download"
+    single_flyer: true

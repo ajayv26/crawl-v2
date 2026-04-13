@@ -208,6 +208,7 @@ export class IpaperStrategy implements IExtractionStrategy {
         const escaped = host.replace(/\./g, '\\.');
         const urlPattern = new RegExp('https://' + escaped + '/[^"\'\\s,]+', 'i');
 
+        // Pass 1: structured JSON script tags (e.g. Next.js / Magnolia embeds)
         for (const el of Array.from(
           document.querySelectorAll('script[type="application/json"]'),
         )) {
@@ -221,14 +222,47 @@ export class IpaperStrategy implements IExtractionStrategy {
           );
           return { magazineUrl, title: titleMatch?.[1] ?? null };
         }
+
+        // Pass 2: plain <script> tags — iPaper classic embeds staticSettings / config
+        // as regular JS variables, not typed JSON blobs.
+        for (const el of Array.from(document.querySelectorAll('script:not([src])'))) {
+          const text = el.textContent ?? '';
+          if (!text.includes(host)) continue;
+          const urlMatch = text.match(urlPattern);
+          if (!urlMatch) continue;
+
+          const magazineUrl = urlMatch[0].replace(/['"\\]\s*$/, '');
+          const titleMatch = text.match(
+            /"(?:pageTitle|alternateHeadline|headline|name|title)"\s*:\s*"([^"]+)"/i,
+          );
+          return { magazineUrl, title: titleMatch?.[1] ?? null };
+        }
+
         return null;
       }, magazineHost);
 
-      if (!result) {
-        throw new Error(`Magazine URL (host: ${magazineHost}) not found on ${detailUrl}`);
+      if (result) {
+        return result;
       }
 
-      return result;
+      // Pass 3: the detail page IS the iPaper viewer (e.g. Continente, where the
+      // catalog links point directly to folhetos.continente.pt/…). In this case
+      // the detailUrl itself is the magazine URL — no intermediate page to parse.
+      try {
+        const detailHostname = new URL(detailUrl).hostname;
+        if (detailHostname === magazineHost || detailHostname.endsWith('.' + magazineHost)) {
+          const titleFromPage = await page.evaluate(() =>
+            (document.querySelector('h1, [class*="title"], title') as HTMLElement | null)
+              ?.textContent
+              ?.trim() ?? null,
+          );
+          return { magazineUrl: detailUrl, title: titleFromPage };
+        }
+      } catch {
+        // URL parse failure — fall through to the hard error below
+      }
+
+      throw new Error(`Magazine URL (host: ${magazineHost}) not found on ${detailUrl}`);
     } finally {
       await browserCtx.close();
     }

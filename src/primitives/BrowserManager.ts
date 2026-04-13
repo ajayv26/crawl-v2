@@ -1,7 +1,8 @@
 import { chromium } from 'playwright';
 import type { Browser, BrowserContext } from 'playwright';
 import type { ILogger } from '../core/interfaces/ILogger';
-import { USER_AGENTS, BROWSER } from '../config/constants';
+import { newStealthContext } from './stealth';
+
 
 export class BrowserManager {
   private browser: Browser | null = null;
@@ -17,11 +18,7 @@ export class BrowserManager {
 
   async withContext<T>(fn: (ctx: BrowserContext) => Promise<T>): Promise<T> {
     const browser = await this.launch();
-    const ctx = await browser.newContext({
-      userAgent: this.rotateUserAgent(),
-      viewport: { width: BROWSER.VIEWPORT_WIDTH, height: BROWSER.VIEWPORT_HEIGHT },
-      ignoreHTTPSErrors: false,
-    });
+    const ctx = await newStealthContext(browser);
     try {
       return await fn(ctx);
     } finally {
@@ -37,7 +34,4 @@ export class BrowserManager {
     }
   }
 
-  private rotateUserAgent(): string {
-    return USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
-  }
 }

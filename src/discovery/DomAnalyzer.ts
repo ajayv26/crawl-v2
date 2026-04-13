@@ -22,6 +22,7 @@ import {
   PDF_DIRECT_SELECTORS,
   IMAGE_GALLERY_SELECTORS,
   KNOWN_PROVIDERS,
+  KNOWN_DOM_FINGERPRINTS,
 } from './signals';
 
 const SCROLL_WAIT_MS = 1800;
@@ -47,12 +48,29 @@ export class DomAnalyzer {
 
     if (flyerLinks.length > 0) {
       const total = flyerLinks.reduce((s, l) => s + l.count, 0);
-      signals.push({
-        type: 'dom',
-        strategy: 'pdf-api',
-        weight: 0.35,
-        detail: `${total} flyer navigation links found in DOM`,
-      });
+      // Check if any link sample points to a known platform — if so, emit a
+      // targeted signal instead of a generic (misleading) pdf-api guess.
+      const allSamples = flyerLinks.flatMap((l) => l.samples);
+      const matchedProvider = KNOWN_PROVIDERS.find((p) =>
+        allSamples.some((href) => p.urlPattern.test(href)),
+      );
+      if (matchedProvider) {
+        signals.push({
+          type: 'dom',
+          strategy: matchedProvider.strategy,
+          weight: matchedProvider.confidence * 0.70, // indirect — lower than network match
+          detail: `${total} flyer links → known platform: ${matchedProvider.name}`,
+        });
+      } else {
+        // Generic navigation links don't indicate delivery strategy.
+        // Keep the weight low enough that it can't win without corroboration.
+        signals.push({
+          type: 'dom',
+          strategy: 'pdf-api',
+          weight: 0.10,
+          detail: `${total} flyer navigation links found in DOM (no known provider matched)`,
+        });
+      }
     }
 
     if (pdfDirectLinks.length > 0) {
@@ -104,6 +122,10 @@ export class DomAnalyzer {
       }
     }
 
+    // ── Platform DOM fingerprints (high-confidence, platform-specific elements) ──
+    const fingerprintSignals = await this._scanDomFingerprints(page);
+    signals.push(...fingerprintSignals);
+
     return {
       findings: {
         pageTitle,
@@ -131,7 +153,7 @@ export class DomAnalyzer {
         const samples = await page
           .$$eval(selector, (els) =>
             (els as HTMLAnchorElement[])
-              .slice(0, 3)
+              .slice(0, 5) // 5 samples: enough to catch cross-domain viewer URLs
               .map((el) => el.href || el.getAttribute('href') || '')
               .filter(Boolean),
           )
@@ -179,7 +201,6 @@ export class DomAnalyzer {
       return await page.$$eval('iframe', (iframes) =>
         (iframes as HTMLIFrameElement[]).map((el) => ({
           src: el.src || el.getAttribute('data-src') || '',
-          knownProvider: undefined,
         })),
       );
     } catch {
@@ -218,5 +239,54 @@ export class DomAnalyzer {
     } catch {
       return 0;
     }
+  }
+
+  /**
+   * Scan for platform-specific DOM elements defined in KNOWN_DOM_FINGERPRINTS.
+   * These are high-confidence signals — e.g. a#downloadAsPdf indicates Publitas,
+   * #modDownloadPdfBtn indicates iPaper PDF-browser mode.
+   *
+   * When a fingerprint has an `extractFrom` config, the captured value (e.g.
+   * Publitas account ID) is embedded in the signal detail so the YamlGenerator
+   * can use it directly without requiring further manual inspection.
+   */
+  async scanFingerprints(page: Page): Promise<DetectionSignal[]> {
+    return this._scanDomFingerprints(page);
+  }
+
+  private async _scanDomFingerprints(page: Page): Promise<DetectionSignal[]> {
+    const signals: DetectionSignal[] = [];
+
+    for (const fp of KNOWN_DOM_FINGERPRINTS) {
+      try {
+        const elements = await page.$$(fp.selector);
+        if (elements.length === 0) continue;
+
+        let detail = `Platform fingerprint: ${fp.name}`;
+
+        if (fp.extractFrom) {
+          const attrValue = await elements[0]
+            .getAttribute(fp.extractFrom.attribute)
+            .catch(() => null);
+          if (attrValue) {
+            const match = fp.extractFrom.pattern.exec(attrValue);
+            if (match?.[1]) {
+              detail += ` | ${fp.extractFrom.label}=${match[1]}`;
+            }
+          }
+        }
+
+        signals.push({
+          type: 'dom',
+          strategy: fp.strategy,
+          weight: fp.confidence,
+          detail,
+        });
+      } catch {
+        // Selector unsupported or page detached — skip
+      }
+    }
+
+    return signals;
   }
 }

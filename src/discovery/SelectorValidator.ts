@@ -30,7 +30,16 @@ export class SelectorValidator {
       ? [detectedFlyer, ...FLYER_LINK_SELECTORS.filter((s) => s !== detectedFlyer)]
       : FLYER_LINK_SELECTORS;
 
-    const flyerResult = await this._firstMatch(page, 'flyer_links', flyerCandidates, 'href');
+    let flyerResult = await this._firstMatch(page, 'flyer_links', flyerCandidates, 'href');
+
+    // Fallback: generic link clustering when every predefined selector misses.
+    // Clusters same-origin <a href> by first path segment and generates a selector
+    // from the most-repeated group that looks like a catalog listing.
+    if (!flyerResult.passed) {
+      const clustered = await this._clusterFlyerLinks(page);
+      if (clustered) flyerResult = clustered;
+    }
+
     results.push(flyerResult);
 
     // 2. Direct PDF links — only shown if flyer links not found
@@ -50,13 +59,100 @@ export class SelectorValidator {
     return results;
   }
 
+  /**
+   * Generic link clustering fallback.
+   *
+   * Algorithm:
+   *   1. Collect all same-origin <a href> pathnames on the page.
+   *   2. Group by first path segment (e.g. "/prospekte", "/flyers").
+   *   3. Score each group: count × keyword-bonus (catalog/flyer/etc.) × depth-bonus (≥2 segments).
+   *   4. Pick the highest-scored group with ≥ 3 unique paths.
+   *   5. Validate the generated selector actually matches before returning.
+   *
+   * This is entirely data-driven — no retailer names, no hardcoded brand patterns.
+   */
+  private async _clusterFlyerLinks(page: Page): Promise<ValidatedSelector | undefined> {
+    const VIEWER_KEYWORDS =
+      /prospekt|catalog|flyer|brochure|leaflet|folder|folheto|angebote|tilbud|kampanj|aktie|aktion|gazetka|letaki|publication|offer|circular|weekly/i;
+    const MIN_GROUP_SIZE = 3;
+
+    try {
+      const pageUrl = page.url();
+      const pageOrigin = new URL(pageUrl).origin;
+
+      const pathnames = await page
+        .$$eval(
+          'a[href]',
+          (els, origin) =>
+            (els as HTMLAnchorElement[])
+              .map((el) => el.href)
+              .filter((h) => h.startsWith(origin) && h !== origin)
+              .map((h) => {
+                try {
+                  return new URL(h).pathname;
+                } catch {
+                  return null;
+                }
+              })
+              .filter((p): p is string => p !== null && p !== '/'),
+          pageOrigin,
+        )
+        .catch(() => [] as string[]);
+
+      if (pathnames.length === 0) return undefined;
+
+      // Group by the first non-empty path segment
+      const groups = new Map<string, Set<string>>();
+      for (const pathname of pathnames) {
+        const parts = pathname.split('/').filter(Boolean);
+        if (parts.length === 0) continue;
+        const key = '/' + parts[0];
+        if (!groups.has(key)) groups.set(key, new Set());
+        groups.get(key)!.add(pathname);
+      }
+
+      // Score and pick
+      let best: { prefix: string; count: number } | undefined;
+      let bestScore = 0;
+
+      for (const [prefix, pathSet] of groups) {
+        if (pathSet.size < MIN_GROUP_SIZE) continue;
+        const keywordBonus = VIEWER_KEYWORDS.test(prefix) ? 3 : 1;
+        // Depth bonus: groups where every path has ≥ 2 segments are more likely
+        // to be catalog detail pages (not just top-level category listings).
+        const deepPaths = [...pathSet].filter((p) => p.split('/').filter(Boolean).length >= 2).length;
+        const depthBonus = deepPaths >= MIN_GROUP_SIZE ? 2 : 1;
+        const score = pathSet.size * keywordBonus * depthBonus;
+        if (score > bestScore) {
+          bestScore = score;
+          best = { prefix, count: pathSet.size };
+        }
+      }
+
+      if (!best) return undefined;
+
+      // Build a selector and confirm it matches live
+      const selector = `a[href*="${best.prefix}/"]`;
+      const matchCount = await page.$$eval(selector, (els) => els.length).catch(() => 0);
+      if (matchCount < MIN_GROUP_SIZE) return undefined;
+
+      const sample = await page
+        .$eval(selector, (el) => (el as HTMLAnchorElement).href)
+        .catch(() => undefined);
+
+      return { name: 'flyer_links', selector, matchCount, passed: true, sample };
+    } catch {
+      return undefined;
+    }
+  }
+
   private async _firstMatch(
     page: Page,
     name: string,
     selectors: string[],
     attribute: 'href' | 'textContent',
   ): Promise<ValidatedSelector> {
-    for (const selector of selectors.slice(0, 8)) {
+    for (const selector of selectors) {
       const result = await this._test(page, name, selector, attribute);
       if (result.passed) return result;
     }

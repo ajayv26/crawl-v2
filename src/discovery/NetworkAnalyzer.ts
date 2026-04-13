@@ -12,16 +12,25 @@ import type { Page, Response } from 'playwright';
 import type { CapturedRequest, DetectionSignal, StrategyType } from './discoveryTypes';
 import { KNOWN_PROVIDERS, RESPONSE_SIGNALS } from './signals';
 
-const MAX_BODY_BYTES = 2048;
+// 24 KB covers deeply-nested paginated responses (Bonial/Kaufda push pdfUrl past 8 KB)
+const MAX_BODY_BYTES = 24576;
 
 const SKIP_RESOURCE_TYPES = new Set([
   'image', 'font', 'stylesheet', 'media', 'websocket', 'manifest',
 ]);
 
+/** Patterns whose presence in a JSON response body strongly suggests a PDF-returning API */
+const PDF_BODY_PATTERNS = [
+  /"(?:pdfUrl|pdf_url|pdf_download_url)"\s*:\s*"[^"]+"/i,
+  /"downloadUrl"\s*:\s*"[^"]+\.pdf/i,
+];
+
 export class NetworkAnalyzer {
   private readonly _captures: CapturedRequest[] = [];
   private readonly _signals: DetectionSignal[] = [];
   private readonly _findings: string[] = [];
+  /** URLs of XHR/fetch responses whose body contained a PDF field pattern */
+  private readonly _bodySignalUrls: string[] = [];
 
   /** Must be called BEFORE page.goto() */
   attach(page: Page): void {
@@ -63,8 +72,15 @@ export class NetworkAnalyzer {
     });
   }
 
-  /** Call after page interaction is complete. Safe to call multiple times. */
+  /**
+   * Process all captured responses and return signals + findings.
+   * Resets internal state on each call so it is safe to call multiple times
+   * (e.g. after the catalog page has been explored and added more responses).
+   */
   analyse(): { signals: DetectionSignal[]; findings: string[] } {
+    this._signals.length = 0;
+    this._findings.length = 0;
+    this._bodySignalUrls.length = 0;
     for (const capture of this._captures) {
       this._matchProviders(capture);
       this._matchResponseSignals(capture);
@@ -73,14 +89,20 @@ export class NetworkAnalyzer {
   }
 
   private _matchProviders(capture: CapturedRequest): void {
+    // Only match provider URL patterns against API-style requests.
+    // Script bundles hosted on provider CDNs (e.g. leaflets.schwarz/static/runtime.js)
+    // share the same hostname as the API and would create false 0.96-weight signals.
+    if (!['xhr', 'fetch', 'document'].includes(capture.resourceType)) return;
+
     for (const provider of KNOWN_PROVIDERS) {
       if (!provider.urlPattern.test(capture.url)) continue;
       if (provider.apiEndpointPattern && !provider.apiEndpointPattern.test(capture.url)) continue;
 
-      const finding = `Known provider: ${provider.name} → ${this._shortUrl(capture.url)}`;
-      if (this._findings.includes(finding)) continue;
+      // One signal per provider name regardless of how many matching URLs exist.
+      // Without this, a site making 20 calls to the same API inflates the score 20×.
+      if (this._signals.some((s) => s.detail.startsWith(provider.name))) continue;
 
-      this._findings.push(finding);
+      this._findings.push(`Known provider: ${provider.name} → ${this._shortUrl(capture.url)}`);
       this._signals.push({
         type: 'provider',
         strategy: provider.strategy,
@@ -93,6 +115,9 @@ export class NetworkAnalyzer {
   private _matchResponseSignals(capture: CapturedRequest): void {
     for (const signal of RESPONSE_SIGNALS) {
       if (signal.contentType && capture.contentType.includes(signal.contentType)) {
+        // One signal per description — same content-type across multiple responses
+        // (e.g. 5 application/pdf responses) would otherwise inflate scores 5×.
+        if (this._signals.some((s) => s.detail === signal.description)) continue;
         this._findings.push(`${signal.description} at ${this._shortUrl(capture.url)}`);
         this._signals.push({
           type: 'network',
@@ -103,6 +128,7 @@ export class NetworkAnalyzer {
         continue;
       }
       if (signal.bodyPattern && capture.bodySnippet && signal.bodyPattern.test(capture.bodySnippet)) {
+        if (this._signals.some((s) => s.detail === signal.description)) continue;
         this._findings.push(`${signal.description} in ${this._shortUrl(capture.url)}`);
         this._signals.push({
           type: 'content',
@@ -112,6 +138,28 @@ export class NetworkAnalyzer {
         });
       }
     }
+
+    // Track any XHR/fetch URL whose body contains a PDF field — used as a
+    // fallback api_endpoint when the URL doesn't match a known provider pattern.
+    if (
+      ['xhr', 'fetch'].includes(capture.resourceType) &&
+      capture.bodySnippet &&
+      PDF_BODY_PATTERNS.some((p) => p.test(capture.bodySnippet))
+    ) {
+      if (!this._bodySignalUrls.includes(capture.url)) {
+        this._bodySignalUrls.push(capture.url);
+      }
+    }
+  }
+
+  /**
+   * Returns the URL of the first XHR/fetch response whose body contained a
+   * recognised PDF field (pdfUrl, pdf_url, etc.), regardless of whether the URL
+   * matched a known provider pattern. Used as a last-resort api_endpoint when
+   * findApiEndpoint() returns nothing.
+   */
+  findApiEndpointFromBodySignals(): string | undefined {
+    return this._bodySignalUrls[0];
   }
 
   /** Best API endpoint URL detected for a given strategy */

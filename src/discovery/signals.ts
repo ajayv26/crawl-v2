@@ -23,13 +23,23 @@ export interface KnownProvider {
 
 export const KNOWN_PROVIDERS: KnownProvider[] = [
   // ── PDF-API providers ────────────────────────────────────────────────────
+
+  // Schwarz Group (Lidl): API returns pdfUrl per flyer slug
   {
-    name: 'Leaflets Schwarz (Lidl / Kaufland)',
+    name: 'Leaflets Schwarz (Lidl)',
     urlPattern: /leaflets\.schwarz|endpoints\.leaflets\.schwarz/i,
     strategy: 'pdf-api',
     confidence: 0.96,
     apiEndpointPattern: /\/v\d+\/flyer/i,
-    notes: 'Returns pdfUrl directly in JSON response',
+    notes: 'Lidl catalog viewer + API — slug extracted from /ar/ URL segment',
+  },
+  // Schwarz Group (Kaufland): viewer on leaflets.kaufland.com, same API backend
+  {
+    name: 'Leaflets Kaufland',
+    urlPattern: /leaflets\.kaufland\.com/i,
+    strategy: 'pdf-api',
+    confidence: 0.96,
+    notes: 'Kaufland catalog viewer — same endpoints.leaflets.schwarz API as Lidl',
   },
   {
     name: 'Bonial / Kaufda / ProspektGuru',
@@ -47,29 +57,56 @@ export const KNOWN_PROVIDERS: KnownProvider[] = [
   },
 
   // ── Publitas-API providers ────────────────────────────────────────────────
+
+  // Direct REST2 wrapper (e.g. Delsol): services.publitas.com/{group}/{wrapper}/publications
+  // Response fields: pdf_download_url, cover_url, slug, title, online_at, schedule_offline_at
   {
-    name: 'Publitas (services.publitas.com)',
+    name: 'Publitas REST API (services.publitas.com)',
     urlPattern: /services\.publitas\.com/i,
     strategy: 'publitas-api',
     confidence: 0.96,
     apiEndpointPattern: /\/publications/i,
-    notes: 'Publitas REST2 wrapper — use publitas-api strategy',
+    notes: 'Publitas REST2 wrapper — account ID in URL path before /publications',
   },
+  // Embedded viewer (e.g. REWE): view.publitas.com/{account_id}/{pub_id}/
+  // Download button: a#downloadAsPdf with href pointing to view.publitas.com/pdfs/
+  // Account ID is the first numeric path segment: view.publitas.com/89773/...
   {
-    name: 'Publitas CDN (view.publitas.com)',
+    name: 'Publitas embedded viewer (view.publitas.com)',
     urlPattern: /view\.publitas\.com/i,
     strategy: 'publitas-api',
     confidence: 0.90,
-    notes: 'Publitas viewer — underlying API returns paginated image URLs',
+    notes: 'Embedded Publitas viewer — extract account ID from view.publitas.com/{id}/ path',
   },
 
   // ── iPaper providers ─────────────────────────────────────────────────────
+
+  // iPaper hosted viewer (generic ipaper.io domain)
   {
-    name: 'iPaper viewer',
+    name: 'iPaper viewer (ipaper.io)',
     urlPattern: /ipaper\.io/i,
     strategy: 'image-api',
     confidence: 0.95,
     notes: 'iPaper catalog viewer — returns image URLs per page',
+  },
+  // iPaper image CDN — appears for retailers hosting iPaper on own domains
+  // (e.g. ALDI Nord: magazine.aldi-nord.de, Continente: folhetos.continente.pt)
+  // If only images from CDN → image-api; if PDF download button present → pdf-browser
+  {
+    name: 'iPaper CDN (b-cdn.ipaper.io)',
+    urlPattern: /b-cdn\.ipaper\.io/i,
+    strategy: 'image-api',
+    confidence: 0.88,
+    notes: 'iPaper CDN for page images — check DOM for #modDownloadPdfBtn to upgrade to pdf-browser',
+  },
+  // iPaper CMS image endpoint — used by ALDI Nord (magazine.aldi-nord.de)
+  // Pattern: ipapercms.dk/{account}/{category}/{year}/{publication}/Image.ashx?PageNumber={n}
+  {
+    name: 'iPaper CMS image API (ipapercms.dk)',
+    urlPattern: /ipapercms\.dk/i,
+    strategy: 'image-api',
+    confidence: 0.92,
+    notes: 'iPaper CMS page images — retailer uses own magazine domain over iPaper backend',
   },
 
   // ── PDF-browser providers ─────────────────────────────────────────────────
@@ -87,6 +124,25 @@ export const KNOWN_PROVIDERS: KnownProvider[] = [
     confidence: 0.85,
     notes: 'JS flipbook — Playwright intercepts download',
   },
+  // Tjek (formerly Tjek.it) — catalog IDs embedded in image CDN URL paths.
+  // The listing page loads catalog cover images from image-transformer-api.tjek.com;
+  // catalog IDs sit in those paths: uploads/{CATALOG_ID}/p-1.webp
+  // Extraction: intercept_request_pattern captures IDs → squid-api constructs PDF URL.
+  {
+    name: 'Tjek squid-api (download endpoint)',
+    urlPattern: /squid-api\.tjek\.com/i,
+    strategy: 'pdf-browser',
+    confidence: 0.92,
+    apiEndpointPattern: /\/v\d+\/catalogs/i,
+    notes: 'Tjek download API — use intercept_request_pattern + intercept_pdf_url_template',
+  },
+  {
+    name: 'Tjek image-transformer CDN (listing covers)',
+    urlPattern: /image-transformer-api\.tjek\.com/i,
+    strategy: 'pdf-browser',
+    confidence: 0.86,
+    notes: 'Tjek CDN — catalog IDs in image paths (uploads/{ID}/p-*.webp)',
+  },
 
   // ── Image-browser providers ───────────────────────────────────────────────
   {
@@ -102,6 +158,126 @@ export const KNOWN_PROVIDERS: KnownProvider[] = [
     strategy: 'image-browser',
     confidence: 0.80,
     notes: 'Image-based viewer',
+  },
+];
+
+// ─── DOM Fingerprints — Platform-specific elements found on catalog viewer pages ──
+//
+// These are checked on the catalog viewer page (Step 4c in StrategyDetector),
+// NOT on the listing page. Each fingerprint provides high-confidence platform ID
+// and, where applicable, a regex to extract a config value (e.g. account ID).
+//
+// Adding a new retailer: if you find a platform-specific DOM element manually,
+// add it here — DomAnalyzer will scan for it automatically on catalog pages.
+
+export interface DomFingerprint {
+  name: string;
+  /** CSS selector to test for presence on the catalog viewer page */
+  selector: string;
+  strategy: StrategyType;
+  confidence: number;
+  /**
+   * If the element has an attribute (e.g. href) containing a config value,
+   * specify the attribute name and a regex with one capture group.
+   * The captured value is included in the signal detail for YamlGenerator to use.
+   */
+  extractFrom?: {
+    attribute: string;
+    pattern: RegExp;
+    label: string;
+  };
+  notes: string;
+}
+
+export const KNOWN_DOM_FINGERPRINTS: DomFingerprint[] = [
+  // ── Publitas embedded viewer ──────────────────────────────────────────────
+  // REWE example: <a id="downloadAsPdf" href="https://view.publitas.com/89773/…/pdfs/…">
+  // Account ID is the first numeric segment after view.publitas.com/
+  {
+    name: 'Publitas download button (#downloadAsPdf)',
+    selector: 'a#downloadAsPdf[href*="view.publitas.com"]',
+    strategy: 'publitas-api',
+    confidence: 0.97,
+    extractFrom: {
+      attribute: 'href',
+      pattern: /view\.publitas\.com\/(\d+)\//,
+      label: 'publitas_account_id',
+    },
+    notes: 'Injected by Publitas into embedded viewers — href contains account ID',
+  },
+  // Publitas iframe embed (some retailers embed the viewer as an iframe)
+  {
+    name: 'Publitas viewer iframe',
+    selector: 'iframe[src*="view.publitas.com"]',
+    strategy: 'publitas-api',
+    confidence: 0.93,
+    extractFrom: {
+      attribute: 'src',
+      pattern: /view\.publitas\.com\/(\d+)\//,
+      label: 'publitas_account_id',
+    },
+    notes: 'Publitas viewer embedded as iframe — account ID in src',
+  },
+
+  // ── iPaper PDF-download viewers ───────────────────────────────────────────
+  // Continente: <button id="modDownloadPdfBtn">  — single catalog view
+  // Pacifika:   <button id="modDownloadPdfListBtn"> — list/collection view
+  // Both intercept a click that triggers a signed CloudFront PDF URL from b-cdn.ipaper.io
+  {
+    name: 'iPaper PDF download button (single)',
+    selector: '#modDownloadPdfBtn, [id*="DownloadPdf"]',
+    strategy: 'pdf-browser',
+    confidence: 0.95,
+    notes: 'iPaper single-publication download — Playwright intercepts signed PDF URL',
+  },
+  {
+    name: 'iPaper PDF download button (list)',
+    selector: '#modDownloadPdfListBtn',
+    strategy: 'pdf-browser',
+    confidence: 0.95,
+    notes: 'iPaper list-view download — Playwright intercepts signed PDF URL',
+  },
+
+  // ── Schwarz Leaflets viewer ───────────────────────────────────────────────
+  // Catalog links on Kaufland listing page point to leaflets.kaufland.com
+  // The slug sits between the locale and /ar/: /{locale}/{slug}/ar/{store-id}
+  {
+    name: 'Kaufland Leaflets viewer link',
+    selector: 'a[href*="leaflets.kaufland.com"]',
+    strategy: 'pdf-api',
+    confidence: 0.96,
+    extractFrom: {
+      attribute: 'href',
+      pattern: /leaflets\.kaufland\.com\/[^/]+\/([^/]+)\/ar\//,
+      label: 'flyer_slug',
+    },
+    notes: 'Links to Kaufland viewer — slug extracted from URL for Leaflets API call',
+  },
+  {
+    name: 'Schwarz Leaflets viewer link',
+    selector: 'a[href*="leaflets.schwarz"]',
+    strategy: 'pdf-api',
+    confidence: 0.96,
+    extractFrom: {
+      attribute: 'href',
+      pattern: /leaflets\.schwarz\/[^/]+\/([^/]+)\/ar\//,
+      label: 'flyer_slug',
+    },
+    notes: 'Links to Lidl/Schwarz viewer — slug extracted from URL',
+  },
+
+  // ── Tjek — catalog cover images on listing pages ──────────────────────────
+  // Tjek-powered sites (Netto, etc.) load catalog covers from the Tjek image
+  // CDN on the listing page. Catalog IDs are embedded in the image src path:
+  //   uploads/{CATALOG_ID}/p-1.webp
+  // Detecting these images on the listing page gives an early, high-confidence
+  // Tjek signal without needing to open a catalog viewer page.
+  {
+    name: 'Tjek catalog cover images (listing page)',
+    selector: 'img[src*="image-transformer-api.tjek.com"], [data-src*="image-transformer-api.tjek.com"], img[src*="squid-imageservice.tjek.com"]',
+    strategy: 'pdf-browser',
+    confidence: 0.88,
+    notes: 'Tjek CDN images on listing page — use intercept_request_pattern to extract catalog IDs',
   },
 ];
 
@@ -166,12 +342,19 @@ export const RESPONSE_SIGNALS: ResponseSignal[] = [
     strategy: 'pdf-api',
     weight: 0.35,
   },
+  {
+    description: 'JSON contains Tjek catalog array',
+    bodyPattern: /"catalogs"\s*:\s*\[|"catalog_id"\s*:/i,
+    strategy: 'pdf-browser',
+    weight: 0.84,
+  },
 ];
 
 // ─── DOM Selector Candidates ──────────────────────────────────────────────────
 
 /** Selectors that typically point to flyer/catalog listing pages */
 export const FLYER_LINK_SELECTORS: string[] = [
+  // ── URL-path keywords (most reliable — work across any framework) ───────────
   'a[href*="/l/"]',
   'a[href*="/prospekt"]',
   'a[href*="/prospekte"]',
@@ -191,9 +374,43 @@ export const FLYER_LINK_SELECTORS: string[] = [
   'a[href*="/angebote"]',
   'a[href*="/offre"]',
   'a[href*="/offer"]',
+  'a[href*="/leaflet"]',
+  'a[href*="/leaflets"]',
+  'a[href*="/tilbud"]',
+  'a[href*="/tilbudsavis"]',
+  'a[href*="/kampanj"]',
+  'a[href*="/aktie"]',
+  'a[href*="/aktion"]',
+  'a[href*="/gazetka"]',
+  'a[href*="/letaki"]',
+  'a[href*="/letaky"]',
+  'a[href*="/akcni"]',
+  'a[href*="/publication"]',
+  'a[href*="/publications"]',
+  // ── data-testid attributes (React / Next.js design systems) ─────────────────
+  'a[data-testid*="flyer" i]',
+  'a[data-testid*="catalog" i]',
+  'a[data-testid*="leaflet" i]',
+  'a[data-testid*="brochure" i]',
+  'a[data-testid*="publication" i]',
+  'a[data-testid*="prospekt" i]',
+  'a[data-testid*="folder" i]',
+  // ── data-type / role attributes ───────────────────────────────────────────────
+  '[data-type="publication"] a',
+  '[data-type="leaflet"] a',
+  '[data-type="catalog"] a',
+  // ── class-based (CSS modules produce hashed classes; these match stable parts) ─
   '[class*="flyer"] a',
   '[class*="catalog"] a',
   '[class*="brochure"] a',
+  '[class*="leaflet"] a',
+  '[class*="publication"] a',
+  '[class*="leaflet-item"] a',
+  '[class*="catalog-item"] a',
+  '[class*="flyer-item"] a',
+  '[class*="ProspektTile"] a',
+  '[class*="FlyerCard"] a',
+  '[class*="CatalogCard"] a',
 ];
 
 export const PDF_DIRECT_SELECTORS: string[] = [
@@ -201,6 +418,12 @@ export const PDF_DIRECT_SELECTORS: string[] = [
   'a[href*=".pdf?"]',
   'a[download][href*="pdf"]',
   'a[href*="download"][href*="pdf"]',
+  'a[href*="getpdf"]',
+  'a[href*="get-pdf"]',
+  'a[href*="download-pdf"]',
+  'a[href*="/pdf/"]',
+  '[data-pdf-url]',
+  'a[href*="pdfdownload"]',
 ];
 
 export const IMAGE_GALLERY_SELECTORS: string[] = [

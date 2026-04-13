@@ -1,0 +1,40 @@
+retailer_id: "kodi-de"
+display_name: "KODi"
+strategy: "pdf-browser"
+enabled: true
+priority: 3
+schedule: "0 6 * * 2"
+
+# NOTE: KODi's own /prospekt page returns 404. Prospekt is available via
+# Kimbino (kimbino.de/kodi/) — Vue.js/Nuxt.js + Thumbor image viewer.
+# Published approximately every 2 weeks (hence biweekly Tuesday schedule).
+# A Kimbino-specific strategy may be needed for reliable PDF extraction.
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: "a[href*='pdf'], a[href*='download'], a[download]"
+    title: "h1, [class*='title']"
+    date_start: "[class*='date'], time"
+    date_end: "[class*='date'], [class*='valid']"
+  selectors_version: "2026-04-08"
+  selector_baseline_score: 0.5
+  scroll_trigger: true
+  scroll_wait_ms: 2500
+  scroll_cycles: 2
+  scroll_steps: 5
+  timeout_ms: 45000
+  navigation_strategy: "networkidle"
+  rate_limit_ms: 400
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://www.kimbino.de/kodi/"

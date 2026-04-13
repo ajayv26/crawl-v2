@@ -88,11 +88,26 @@ export interface DetectionReport {
   totalRequests: number;
   networkFindings: string[];
   domFindings: DomFindings;
+  downloadFindings?: {
+    downloadButtons: Array<{
+      selector: string;
+      text: string;
+      confidence: number;
+      reason: string;
+    }>;
+    dynamicPdfs: Array<{
+      url: string;
+      confidence: number;
+      reason: string;
+    }>;
+  };
   strategyScores: StrategyScore[];
   recommended: StrategyType;
   confidence: number;
   validatedSelectors: ValidatedSelector[];
   detectedApiEndpoint?: string;
+  /** URL of the first catalog page opened during discovery (if any) */
+  catalogPageUrl?: string;
 }
 
 // ─── Generated Config (matches RetailerConfig YAML schema exactly) ────────────
@@ -101,6 +116,8 @@ export interface DiscoveryRegionEntry {
   catalog_url: string;
   magazine_host?: string;
   flyer_path_prefix?: string;
+  /** When true, catalog_url IS the viewer page — skip link discovery entirely */
+  single_flyer?: boolean;
 }
 
 export interface DiscoveryExtractionConfig {
@@ -117,6 +134,18 @@ export interface DiscoveryExtractionConfig {
   scroll_cycles?: number;
   scroll_steps?: number;
   wait_for_selector?: string;
+  post_load_wait_ms?: number;
+  /** Regex with one capture group matched against network request URLs (Tjek pattern) */
+  intercept_request_pattern?: string;
+  /** URL template using {1} for the captured group from intercept_request_pattern */
+  intercept_pdf_url_template?: string;
+  /** Regex matched against discovered URLs — treated as direct API download endpoints */
+  direct_download_pattern?: string;
+  /**
+   * Regex with one capture group for the slug, generated from observed viewer URL
+   * samples during discovery. Consumed by PdfApiStrategy at crawl time.
+   */
+  flyer_url_pattern?: string;
   timeout_ms: number;
   navigation_strategy: 'domcontentloaded' | 'networkidle';
   rate_limit_ms: number;

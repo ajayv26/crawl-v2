@@ -1,0 +1,37 @@
+retailer_id: "continente"
+display_name: "Continente"
+strategy: "pdf-browser"
+enabled: true
+priority: 2
+schedule: "0 7 * * *"
+
+# Continente (Portuguese supermarket) hosts brochures on the iPaper viewer at
+# folhetos.continente.pt. The download button (#modDownloadPdfBtn) generates a
+# signed CloudFront PDF URL (b-cdn.ipaper.io) on click.
+# pdf-browser intercepts that download event to capture the URL directly.
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: "a[href^='https://folhetos.continente.pt']"
+  selectors_version: "2026-04-06"
+  selector_baseline_score: 1.0
+  scroll_trigger: true
+  scroll_wait_ms: 2000
+  scroll_cycles: 3
+  scroll_steps: 8
+  timeout_ms: 40000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 300
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  pt:
+    catalog_url: "https://www.continente.pt/folhetos/"

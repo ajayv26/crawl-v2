@@ -1,0 +1,42 @@
+retailer_id: "denns-biomarkt-de"
+display_name: "Denns BioMarkt"
+strategy: "pdf-browser"
+enabled: true
+discover_skip: true   # Publitas viewer on custom subdomain (prospekt.biomarkt.de) — image-load signals from viewer pages trigger false image-api detection
+priority: 3
+schedule: "0 6 * * 1"
+
+# HOW DENNS BIOMARKT WORKS:
+#   denns-biomarkt.de redirects to biomarkt.de.
+#   biomarkt.de/angebote links to their Publitas viewer on a custom domain:
+#     https://prospekt.biomarkt.de/denns_biomarkt_kw_NN-NN_YYYY/
+#   The Publitas viewer exposes a#downloadAsPdf after JS initialisation.
+#   wait_for_selector ensures Playwright waits for that button before scanning.
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: "a[href*='prospekt.biomarkt.de']"
+    title: "h1, [class*='title']"
+    date_start: "[class*='date'], time"
+    date_end: "[class*='date'], [class*='valid']"
+  selectors_version: "2026-04-08"
+  selector_baseline_score: 1.0
+  scroll_trigger: false
+  # Wait for Cookiebot consent to be dismissed and the Publitas link to appear.
+  wait_for_selector: "a[href*='prospekt.biomarkt.de']"
+  timeout_ms: 30000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 400
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://www.biomarkt.de/angebote"

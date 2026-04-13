@@ -2,6 +2,7 @@ retailer_id: "delsol"
 display_name: "Del Sol"
 strategy: "publitas-api"
 enabled: true
+discover_skip: true   # Publitas internal API endpoint not visible in DOM — discovery only sees direct PDF links (pdf-browser), not the API
 priority: 2
 schedule: "0 7 * * *"
 
@@ -24,4 +25,4 @@ extraction:
 
 regions:
   mx:
-    catalog_url: "https://services.publitas.com/grupo-comercial/rest2-wrapper/publications"
+    catalog_url: "https://www.delsol.com.mx/folletos"

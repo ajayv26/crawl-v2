@@ -1,0 +1,47 @@
+retailer_id: "netto-de"
+display_name: "Netto"
+strategy: "pdf-browser"
+enabled: true
+priority: 3
+schedule: "0 6 * * 1"
+
+# HOW NETTO WORKS:
+#   Netto uses the Tjek platform. Catalog IDs are NOT in the DOM as anchor tags —
+#   they're embedded in image request URLs from image-transformer-api.tjek.com:
+#     ...uploads/{CATALOG_ID}/p-1.webp
+#   We intercept those network requests during page load, extract the catalog IDs,
+#   and construct direct PDF download URLs via the Tjek squid-api:
+#     https://squid-api.tjek.com/v2/catalogs/{CATALOG_ID}/download
+#   The .pdf URL early-return in PdfBrowserStrategy skips viewer probing.
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: ""
+  selectors_version: "2026-04-08"
+  selector_baseline_score: 1.0
+  # Capture catalog IDs from Tjek image requests, build Tjek PDF download URLs.
+  intercept_request_pattern: "uploads/([^/&]+)/p-1\\.webp"
+  intercept_pdf_url_template: "https://squid-api.tjek.com/v2/catalogs/{1}/download"
+  # Tjek /download endpoint redirects to a signed CDN PDF — use Axios to follow
+  # the redirect instead of navigating Playwright to the API endpoint.
+  direct_download_pattern: "squid-api\\.tjek\\.com/v2/catalogs/[^/]+/download"
+  scroll_trigger: true
+  scroll_wait_ms: 2000
+  scroll_cycles: 2
+  scroll_steps: 6
+  timeout_ms: 40000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 500
+  retry_attempts: 3
+  retry_initial_delay_ms: 1000
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://www.netto.de/prospekte/"

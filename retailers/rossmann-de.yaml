@@ -1,0 +1,38 @@
+retailer_id: rossmann-de
+display_name: Rossmann
+strategy: pdf-browser
+enabled: true
+priority: 2
+schedule: "0 6 * * *"
+
+# Rossmann's weekly Angebote viewer at /de/kataloge/angebote/index.html
+# loads a Blätterkatalog flipbook with direct PDF links including:
+#   - complete.pdf (full brochure — preferred by downloadProbe)
+#   - bk_.pdf / bk_1.pdf (left/right halves)
+# single_flyer: true — the viewer URL is stable week-over-week.
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: ""
+    title: "h1, [class*='title']"
+  selectors_version: "2026-04-10"
+  selector_baseline_score: 1.0
+  scroll_trigger: false
+  timeout_ms: 40000
+  post_load_wait_ms: 3000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 300
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://www.rossmann.de/de/kataloge/angebote/index.html"
+    single_flyer: true

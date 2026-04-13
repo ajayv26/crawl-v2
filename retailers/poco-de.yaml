@@ -1,0 +1,33 @@
+retailer_id: "poco-de"
+display_name: "Poco De"
+strategy: "pdf-browser"
+enabled: true
+priority: 2
+schedule: "0 6 * * 1"
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: "a[href*=\".pdf\"]"
+    title: "h1"
+  selectors_version: "2026-04-08"
+  selector_baseline_score: 1.0
+  scroll_trigger: false
+  scroll_wait_ms: 2000
+  scroll_cycles: 1
+  scroll_steps: 5
+  timeout_ms: 40000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 300
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://www.poco.de/"

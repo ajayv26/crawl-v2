@@ -1,0 +1,36 @@
+retailer_id: zeeman-us
+display_name: Zeeman
+strategy: pdf-browser
+enabled: true
+discover_skip: true   # Turnpages iframe viewer — no recognizable provider signals; strategy requires manual verification
+priority: 2
+schedule: "0 6 * * 1"
+
+# zeeman.com/de-de/uber-zeeman/prospekt loads a Turnpages iframe viewer.
+# The viewer (zeeman.turnpages.com) embeds a download PDF button inside the iframe.
+# pdf-browser probes embedded frames via probeEmbeddedFrames + interceptDownloadClick.
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: ""
+  selectors_version: "2026-04-10"
+  selector_baseline_score: 1.0
+  scroll_trigger: false
+  timeout_ms: 45000
+  post_load_wait_ms: 5000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 400
+  retry_attempts: 2
+  retry_initial_delay_ms: 1000
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://www.zeeman.com/de-de/uber-zeeman/prospekt"
+    single_flyer: true

@@ -1,0 +1,48 @@
+retailer_id: "tedi-de"
+display_name: "TEDi"
+strategy: "pdf-browser"
+enabled: false
+discover_skip: true   # Not extractable: TYPO3 page renders 0 catalog content, possibly geo-gated or app-only
+priority: 3
+schedule: "0 6 * * 1"
+
+# STATUS: NOT EXTRACTABLE via headless browser.
+#
+# tedi.com/prospekt is a TYPO3-based page that loads completely (no Cloudflare
+# block) but contains ZERO prospekt viewer content — no iframe, no PDF link,
+# no API call to any catalog service (even after 8s wait + stealth mode).
+# The page renders only navigation and product category links.
+#
+# The prospekt may require:
+#   - Store selection first (Filialfinder-based personalization)
+#   - A German IP address / geo-fencing
+#   - Only available in the TEDi mobile app (no web viewer)
+#
+# NEXT STEPS:
+#   1. Visit tedi.com/prospekt in a real browser (German VPN if needed)
+#   2. If a viewer loads, open DevTools → Network to find the viewer API/URL
+#   3. Update strategy and catalog_url accordingly
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: "a[href*='.pdf'], a[href*='prospekt'], a[href*='download']"
+  selectors_version: "2026-04-09"
+  selector_baseline_score: 0.0
+  scroll_trigger: false
+  timeout_ms: 40000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 400
+  retry_attempts: 1
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://www.tedi.com/en/brochure"
+    single_flyer: true

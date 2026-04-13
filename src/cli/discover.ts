@@ -21,12 +21,14 @@
  *   npm run discover -- https://www.carrefour.fr/promotions --no-headless
  */
 
-import { writeFileSync, mkdirSync, existsSync, copyFileSync } from 'fs';
+import { writeFileSync, mkdirSync, existsSync, copyFileSync, readdirSync, unlinkSync } from 'fs';
 import { join, resolve } from 'path';
 import { StrategyDetector } from '../discovery/StrategyDetector';
 import { YamlGenerator } from '../discovery/YamlGenerator';
+import { GroundTruthValidator } from '../discovery/GroundTruthValidator';
 import type { DetectionReport, StrategyScore, ValidatedSelector } from '../discovery/discoveryTypes';
 import type { DiscoveryOptions } from '../discovery/StrategyDetector';
+import type { ValidationResult } from '../discovery/GroundTruthValidator';
 
 // ─── Terminal colours (zero external deps) ────────────────────────────────────
 
@@ -99,8 +101,46 @@ function renderDom(report: DetectionReport): void {
       out(`   ${d('↳ ' + iframe.src.slice(0, 80))}`);
     }
   }
+  if (report.catalogPageUrl) {
+    out(`   ${c('Explored catalog   :')} ${d(report.catalogPageUrl.slice(0, 70))}`);
+  }
   if (report.detectedApiEndpoint) {
     out(`   ${g('API endpoint       : ' + report.detectedApiEndpoint.slice(0, 70))}`);
+  }
+}
+
+function renderDownloads(report: DetectionReport): void {
+  const downloads = report.downloadFindings;
+  if (!downloads || (downloads.downloadButtons.length === 0 && downloads.dynamicPdfs.length === 0)) {
+    return; // Don't show section if nothing found
+  }
+
+  out(`\n${b('📱 Download Detection')}`);
+  
+  if (downloads.downloadButtons.length > 0) {
+    out(`   ${g('✅')} Download buttons found: ${g(String(downloads.downloadButtons.length))} candidate(s)`);
+    for (const btn of downloads.downloadButtons.slice(0, 3)) {
+      const selector = btn.selector.length > 40 ? btn.selector.slice(0, 37) + '…' : btn.selector;
+      const confBar = confidenceBar(Math.round(btn.confidence * 100));
+      const text = btn.text ? `"${btn.text.slice(0, 30)}"` : '(no text)';
+      out(`      ${d('↳')} ${selector} ${text}`);
+      out(`         ${confBar} — ${d(btn.reason)}`);
+    }
+  }
+
+  if (downloads.dynamicPdfs.length > 0) {
+    out(`   ${g('✅')} Dynamic PDF requests: ${g(String(downloads.dynamicPdfs.length))} capture(s)`);
+    for (const pdf of downloads.dynamicPdfs.slice(0, 2)) {
+      let pathDisplay = pdf.url.slice(0, 50);
+      try {
+        const parsed = new URL(pdf.url);
+        const path = parsed.pathname + (parsed.search ? parsed.search.slice(0, 20) : '');
+        pathDisplay = path.length > 50 ? path.slice(0, 47) + '…' : path;
+      } catch { /* malformed URL — show raw */ }
+      const confBar = confidenceBar(Math.round(pdf.confidence * 100));
+      out(`      ${d('↳')} ${pathDisplay}`);
+      out(`         ${confBar} — ${d(pdf.reason)}`);
+    }
   }
 }
 
@@ -152,6 +192,38 @@ function renderRecommendation(report: DetectionReport): void {
   }
 }
 
+function renderValidation(v: ValidationResult): void {
+  const verdictColour = v.verdict === 'PASS' ? C.green : v.verdict === 'WARN' ? C.yellow : C.red;
+  const verdictIcon   = v.verdict === 'PASS' ? '✅ PASS' : v.verdict === 'WARN' ? '⚠  WARN' : '❌ FAIL';
+
+  out(`\n${b('🔬 Validation vs Ground Truth')}  ${d(`← ${v.groundTruthFile}`)}`);
+  out(`   ${'Field'.padEnd(26)} ${'Expected'.padEnd(36)} Detected`);
+  out(`   ${line('·', 90)}`);
+
+  for (const check of v.checks) {
+    const icon     = check.status === 'PASS' ? g('✔') : check.status === 'WARN' ? y('~') : r('✘');
+    const label    = check.status === 'PASS' ? g(check.field.padEnd(26)) : check.status === 'WARN' ? y(check.field.padEnd(26)) : r(check.field.padEnd(26));
+    const expected = d(check.expected.slice(0, 34).padEnd(36));
+    const detected = c(check.detected.slice(0, 56));
+    out(`   ${icon} ${label} ${expected} ${detected}`);
+    if (check.note) {
+      out(`     ${d('↳ ' + check.note)}`);
+    }
+  }
+
+  out(`\n   ${verdictColour}${b(verdictIcon)}${C.reset}   ${g(String(v.passed))} passed · ${v.warned > 0 ? y(String(v.warned)) : d('0')} warned · ${v.failed > 0 ? r(String(v.failed)) : d('0')} failed  (of ${v.checks.length} checks)`);
+
+  if (v.verdict === 'FAIL') {
+    out(`\n   ${r(b('Action required:'))} Detection diverges from ground truth.`);
+    out(`   ${d('  → Check signals.ts for missing provider patterns or DOM fingerprints.')}`);
+    out(`   ${d('  → Run with --no-headless to inspect the page directly.')}`);
+  } else if (v.verdict === 'WARN') {
+    out(`\n   ${y('Minor differences detected')} — strategy is correct, review flagged fields before enabling.`);
+  } else {
+    out(`\n   ${g('Detection matches ground truth — config is ready to review.')}`);
+  }
+}
+
 // ─── Argument Parser ──────────────────────────────────────────────────────────
 
 interface CliArgs {
@@ -160,6 +232,10 @@ interface CliArgs {
   displayName?: string;
   noHeadless: boolean;
   outputDir: string;
+  /** Skip YAML write — only show detection + validation report */
+  validateOnly: boolean;
+  /** Path to write raw DetectionReport as JSON (for CI / programmatic use) */
+  jsonOut?: string;
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -170,14 +246,17 @@ function parseArgs(argv: string[]): CliArgs {
     out(r('\nError: no URL provided.\n'));
     out(`Usage:  ${b('npm run discover -- <url>')} [options]\n`);
     out(`Options:`);
-    out(`  --retailer <id>    Override retailer_id (e.g. lidl-de)`);
-    out(`  --name     <name>  Override display_name (e.g. "Lidl Germany")`);
-    out(`  --no-headless      Show browser window during analysis`);
-    out(`  --output   <dir>   Output directory (default: retailers/)\n`);
+    out(`  --retailer      <id>    Override retailer_id (e.g. lidl-de)`);
+    out(`  --name          <name>  Override display_name (e.g. "Lidl Germany")`);
+    out(`  --no-headless           Show browser window during analysis`);
+    out(`  --output        <dir>   Output directory (default: retailers/)`);
+    out(`  --validate-only         Show report + validation without writing YAML`);
+    out(`  --json          <file>  Also write raw DetectionReport as JSON\n`);
     out(`Examples:`);
     out(`  npm run discover -- https://www.lidl.de/c/online-prospekte/s10005610`);
     out(`  npm run discover -- https://www.aldi.de/angebote --retailer aldi-de`);
-    out(`  npm run discover -- https://www.carrefour.fr/promotions --no-headless\n`);
+    out(`  npm run discover -- https://www.rewe.de --validate-only`);
+    out(`  npm run discover -- https://www.netto.de --json netto-report.json\n`);
     process.exit(1);
   }
 
@@ -188,14 +267,26 @@ function parseArgs(argv: string[]): CliArgs {
 
   return {
     url,
-    retailerId:  get('--retailer'),
-    displayName: get('--name'),
-    noHeadless:  args.includes('--no-headless'),
-    outputDir:   get('--output') ?? 'retailers',
+    retailerId:   get('--retailer'),
+    displayName:  get('--name'),
+    noHeadless:   args.includes('--no-headless'),
+    outputDir:    get('--output') ?? 'retailers',
+    validateOnly: args.includes('--validate-only'),
+    jsonOut:      get('--json'),
   };
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
+
+// Hard process timeout — ensures discover always exits within 90s even if
+// Playwright hangs. This keeps bulk-test spawnSync from blocking indefinitely
+// on Windows where pipe-inheriting grandchild processes (Chromium) prevent
+// the outer spawnSync timeout from firing cleanly.
+const _hardTimeout = setTimeout(() => {
+  process.stderr.write('\n[TIMEOUT] Discovery exceeded 90s — forcing exit\n');
+  process.exit(1);
+}, 90_000);
+_hardTimeout.unref(); // don't prevent normal exit
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv);
@@ -221,6 +312,16 @@ async function main(): Promise<void> {
   const elapsed  = ((Date.now() - startMs) / 1000).toFixed(1);
   const { report, yaml } = result;
 
+  // ── Validate against existing YAML if one exists for this URL's domain ──────
+  const retailerId  = args.retailerId ?? YamlGenerator.retailerIdFromUrl(args.url);
+  const outputDir   = resolve(process.cwd(), args.outputDir);
+  const outputPath  = join(outputDir, `${retailerId}.yaml`);
+  const gtValidator = new GroundTruthValidator();
+  const groundTruth = gtValidator.findGroundTruth(args.url, outputDir);
+  const validation: ValidationResult | undefined = groundTruth
+    ? gtValidator.validate(report, groundTruth.config, groundTruth.file)
+    : undefined;
+
   renderHeader(args.url, report, elapsed);
   renderNetwork(report.networkFindings);
   renderDom(report);
@@ -228,15 +329,46 @@ async function main(): Promise<void> {
   renderSelectors(report.validatedSelectors);
   renderRecommendation(report);
 
-  // ── Write YAML ─────────────────────────────────────────────────────────────
-  const retailerId = args.retailerId ?? YamlGenerator.retailerIdFromUrl(args.url);
-  const outputDir  = resolve(process.cwd(), args.outputDir);
-  const outputPath = join(outputDir, `${retailerId}.yaml`);
+  if (validation) {
+    renderValidation(validation);
+  } else {
+    out(`\n${d('ℹ  No existing config found for this domain — treating as new retailer.')}`);
+  }
+
+  // ── Write JSON report (--json flag) ──────────────────────────────────────
+  if (args.jsonOut) {
+    try {
+      const jsonPath = resolve(process.cwd(), args.jsonOut);
+      writeFileSync(jsonPath, JSON.stringify(report, null, 2), 'utf8');
+      out(`\n${g('✅ JSON report written:')} ${b(jsonPath)}`);
+    } catch (err) {
+      out(`\n${y('⚠  Could not write JSON: ')}${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  // ── Write YAML (skipped with --validate-only) ─────────────────────────────
+  if (args.validateOnly) {
+    out(`\n${d('ℹ  --validate-only: YAML not written.')}\n`);
+    return;
+  }
 
   try {
     if (!existsSync(outputDir)) mkdirSync(outputDir, { recursive: true });
 
     if (existsSync(outputPath)) {
+      // Keep at most 3 backups per retailer — prune oldest so that after the new
+      // backup below is created there are never more than 3 backups on disk.
+      // (existing.length - 2) items deleted → 2 kept → +1 new = 3 total.
+      const stem = `${retailerId}.backup-`;
+      const existing = readdirSync(outputDir)
+        .filter((f) => f.startsWith(stem) && f.endsWith('.yaml'))
+        .sort(); // lexicographic = chronological (timestamp suffix)
+      if (existing.length >= 3) {
+        const toDelete = existing.slice(0, existing.length - 2);
+        for (const old of toDelete) {
+          try { unlinkSync(join(outputDir, old)); } catch { /* ignore */ }
+        }
+      }
       const backup = outputPath.replace('.yaml', `.backup-${Date.now()}.yaml`);
       copyFileSync(outputPath, backup);
       out(`\n${y(`⚠  Existing config backed up to: ${backup}`)}`);
@@ -246,7 +378,7 @@ async function main(): Promise<void> {
     out(`\n${g('✅ Config written:')} ${b(outputPath)}`);
     out(d(`   enabled: false — set to true only after manual verification\n`));
   } catch (err) {
-    out(`\n${y('⚠  Could not write YAML file: ')}${err instanceof Error ? err.message : String(err)}`);
+    out(`\n${y('⚠  Could not write YAML: ')}${err instanceof Error ? err.message : String(err)}`);
     out(`\n${b('Generated YAML:')}\n${line()}`);
     out(yaml);
   }

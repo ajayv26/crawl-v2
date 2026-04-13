@@ -1,0 +1,48 @@
+retailer_id: "filiale-de"
+display_name: "Kaufland"
+strategy: "pdf-api"
+enabled: true
+priority: 2
+schedule: "0 6 * * *"
+
+# Kaufland is part of the Schwarz Group (same parent as Lidl).
+# Flyer detail pages follow the same /l/prospekte/{slug}/ar/ pattern,
+# and the Leaflets Schwarz API returns the PDF URL by slug.
+
+extraction:
+  api_endpoint: "https://endpoints.leaflets.schwarz/v4/flyer"
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: "a[href*='leaflets.kaufland.com']"
+    title: "h1, [class*='title'], [class*='heading']"
+    date_start: "[class*='date'], time"
+    date_end: "[class*='date'], [class*='valid']"
+  selectors_version: "2026-04-06"
+  selector_baseline_score: 1.0
+  scroll_trigger: true
+  scroll_wait_ms: 3000
+  scroll_cycles: 2
+  scroll_steps: 10
+  timeout_ms: 40000
+  navigation_strategy: "domcontentloaded"
+  rate_limit_ms: 300
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://filiale.kaufland.de/prospekte.html"
+
+  # Non-DE regions confirmed ecommerce-only (no brochure/PDF links) — 2026-04-10
+  # cz: https://www.kaufland.cz/nabidky/aktualni-nabidky.html
+  # pl: https://www.kaufland.pl/oferty/aktualne-oferty.html
+  # sk: https://www.kaufland.sk/ponuky/aktualne-ponuky.html
+  # ro: https://www.kaufland.ro/oferte/ofertele-curente.html
+  # hr: https://www.kaufland.hr/akcije/aktualna-akcija.html
+  # bg: https://www.kaufland.bg/aktualni-predlozheniya/tekushti-predlozheniya.html

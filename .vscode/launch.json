@@ -1,0 +1,66 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Inspect Site (enter URL)",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/ts-node",
+      "runtimeArgs": ["--project", "${workspaceFolder}/tsconfig.json", "--transpile-only"],
+      "args": ["${workspaceFolder}/scripts/inspect-site.ts", "${input:siteUrl}"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "internalConsoleOptions": "neverOpen",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      "name": "Inspect Kaufland",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/ts-node",
+      "runtimeArgs": ["--project", "${workspaceFolder}/tsconfig.json"],
+      "args": ["${workspaceFolder}/scripts/inspect-kaufland.ts"],
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PWDEBUG": "0"
+      },
+      "console": "integratedTerminal",
+      "internalConsoleOptions": "neverOpen",
+      "skipFiles": ["<node_internals>/**"]
+    },
+    {
+      "name": "Crawl (retailer from input)",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/ts-node",
+      "runtimeArgs": ["--project", "${workspaceFolder}/tsconfig.json"],
+      "args": ["${workspaceFolder}/src/app/main.ts", "crawl", "${input:retailerId}"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "internalConsoleOptions": "neverOpen"
+    },
+    {
+      "name": "List retailers",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "${workspaceFolder}/node_modules/.bin/ts-node",
+      "runtimeArgs": ["--project", "${workspaceFolder}/tsconfig.json"],
+      "args": ["${workspaceFolder}/src/app/main.ts", "list"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "internalConsoleOptions": "neverOpen"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "siteUrl",
+      "type": "promptString",
+      "description": "Full URL to inspect (e.g. https://www.lidl.de/p/blaettkatalog)"
+    },
+    {
+      "id": "retailerId",
+      "type": "promptString",
+      "description": "Retailer ID to crawl (e.g. lidl-de, aldi-nord)"
+    }
+  ]
+}

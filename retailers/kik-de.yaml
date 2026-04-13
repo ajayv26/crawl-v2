@@ -1,0 +1,41 @@
+retailer_id: "kik-de"
+display_name: "KiK"
+strategy: "pdf-browser"
+enabled: true
+priority: 3
+schedule: "0 6 * * 1"
+
+# HOW KiK WORKS:
+#   kik.de/Dein-Online-Prospekt embeds the prospekt as a Publitas iframe:
+#     <iframe src="https://prospekt.kik.de/?publitas_embed=embedded">
+#   prospekt.kik.de/ is KiK's custom Publitas domain — it always resolves to
+#   the current week's publication. The Publitas viewer injects a#downloadAsPdf
+#   after JS initialisation; wait_for_selector waits for it before scanning.
+#   single_flyer: true — this stable URL always shows the current publication.
+#
+# Prospekte are published approximately every 2 weeks.
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    flyer_links: ""
+  selectors_version: "2026-04-09"
+  selector_baseline_score: 1.0
+  scroll_trigger: false
+  wait_for_selector: "a#downloadAsPdf"
+  timeout_ms: 45000
+  navigation_strategy: "networkidle"
+  rate_limit_ms: 400
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://prospekt.kik.de/"
+    single_flyer: true

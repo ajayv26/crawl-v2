@@ -21,7 +21,7 @@ extraction:
   scroll_wait_ms: 3500
   scroll_cycles: 2
   scroll_steps: 10
-  timeout_ms: 40000
+  timeout_ms: 60000
   navigation_strategy: "domcontentloaded"
   rate_limit_ms: 200
   retry_attempts: 3
@@ -50,8 +50,7 @@ regions:
     catalog_url: "https://www.lidl.fi/c/tarjouslehdet/s10019134"
   gb:
     catalog_url: "https://www.lidl.co.uk/c/online-leaflets/s10023175"
-  ie:
-    catalog_url: "https://www.lidl.ie/c/online-leaflets/s10020358"
+  # ie: removed — lidl.ie DNS does not resolve
   it:
     catalog_url: "https://www.lidl.it/c/volantino-lidl/s10018048"
   nl:

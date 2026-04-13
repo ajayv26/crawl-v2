@@ -59,7 +59,7 @@ async function main(): Promise<void> {
       let failed = 0;
 
       for (const asset of result.assets) {
-        if (repo.existsBySlug(asset.slug)) {
+        if (repo.existsBySlug(asset.slug, retailerId)) {
           logger.info(`  [skip]     ${asset.slug} (${asset.region}) — already downloaded`);
           skipped++;
           continue;

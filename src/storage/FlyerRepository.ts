@@ -34,7 +34,12 @@ function flyerToCSVRow(f: Flyer): string {
 }
 
 export class FlyerRepository {
+  /** Key: "{retailer_id}:{slug}" — prevents cross-retailer slug collisions */
   private readonly slugIndex = new Map<string, Flyer>();
+
+  private static key(retailerId: string, slug: string): string {
+    return `${retailerId}:${slug}`;
+  }
   private readonly indexPath: string;
   private readonly csvPath: string;
 
@@ -52,7 +57,7 @@ export class FlyerRepository {
       const raw = await readFile(this.indexPath, 'utf-8');
       const records = JSON.parse(raw) as Flyer[];
       for (const flyer of records) {
-        this.slugIndex.set(flyer.slug, flyer);
+        this.slugIndex.set(FlyerRepository.key(flyer.retailer_id, flyer.slug), flyer);
       }
       this.logger.info(
         `[FlyerRepository] Loaded ${this.slugIndex.size} existing records from index`,
@@ -63,12 +68,12 @@ export class FlyerRepository {
     }
   }
 
-  existsBySlug(slug: string): boolean {
-    return this.slugIndex.has(slug);
+  existsBySlug(slug: string, retailerId: string): boolean {
+    return this.slugIndex.has(FlyerRepository.key(retailerId, slug));
   }
 
   async save(flyer: Flyer): Promise<void> {
-    this.slugIndex.set(flyer.slug, flyer);
+    this.slugIndex.set(FlyerRepository.key(flyer.retailer_id, flyer.slug), flyer);
 
     // Append one CSV row (fast, no full rewrite)
     const needsHeader = !existsSync(this.csvPath);

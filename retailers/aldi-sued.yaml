@@ -30,24 +30,13 @@ extraction:
   proxy_pool: "none"
 
 regions:
-  at:
-    catalog_url: "https://www.hofer.at/de/aktionen/folder.html"
-    # Operated as "Hofer" in Austria
-
   de:
     catalog_url: "https://www.aldi-sued.de/de/angebote.html"
 
-  gb:
-    catalog_url: "https://www.aldi.co.uk/offers"
-
-  ch:
-    catalog_url: "https://www.aldi-suisse.ch/de/angebote"
-
-  hu:
-    catalog_url: "https://www.aldi.hu/hu/akciok"
-
-  it:
-    catalog_url: "https://www.aldi.it/volantino"
-
-  es:
-    catalog_url: "https://www.aldi.es/ofertas"
+  # Regions confirmed non-extractable — 2026-04-10
+  # at (Hofer): catalog_url 404, offers are ecommerce deal pages not PDFs
+  # ch: catalog_url 404, /aktionen-und-angebote page is ecommerce only
+  # gb: leaflet.aldi.co.uk is an online viewer (Publitas-style), no downloadable PDF
+  # hu: ecommerce only, no brochure
+  # it: ecommerce only, no brochure
+  # es: ecommerce only, no brochure

@@ -10,6 +10,7 @@
 import { dump } from 'js-yaml';
 import type {
   DetectionReport,
+  DetectionSignal,
   DiscoveryExtractionConfig,
   DiscoveryRegionEntry,
   GeneratedRetailerConfig,
@@ -34,10 +35,43 @@ export class YamlGenerator {
   ): { yaml: string; config: GeneratedRetailerConfig } {
     const regionCode = YamlGenerator.regionFromUrl(sourceUrl);
     const selectors = this._buildSelectors(report.validatedSelectors);
-    const bestFlyerLink = report.validatedSelectors.find((s) => s.name === 'flyer_links' && s.passed);
+    const allSignals = report.strategyScores.flatMap((s) => s.signals);
+
+    // ── Smart wait_for_selector ────────────────────────────────────────────────
+    // pdf-browser strategies navigate to a viewer page — wait for the download
+    // button, not the listing-page link. Other strategies wait for the flyer link.
+    const waitForSelector = this._resolveWaitForSelector(report, allSignals);
+
+    // ── Smart navigation_strategy ─────────────────────────────────────────────
+    // SPA-based viewer strategies (pdf-browser with Publitas/iPaper) render
+    // content asynchronously and need networkidle, not domcontentloaded.
+    const navigationStrategy = this._resolveNavigationStrategy(report.recommended, allSignals);
+
+    // ── single_flyer detection ────────────────────────────────────────────────
+    // When the input URL itself is a catalog viewer (no listing links found, but
+    // a download button was found), set single_flyer: true so the crawler skips
+    // link discovery and treats catalog_url as the viewer directly.
+    const isSingleFlyer = this._detectSingleFlyer(report);
+
+    // ── Tjek intercept fields ─────────────────────────────────────────────────
+    const tjekFields = this._buildTjekFields(allSignals);
+
+    // ── magazine_host for iPaper retailers ────────────────────────────────────
+    const magazineHost = this._extractMagazineHost(report, allSignals);
+
+    // ── flyer_url_pattern for pdf-api retailers ───────────────────────────────
+    // Generated from the observed viewer URL samples so PdfApiStrategy can
+    // extract slugs without any hardcoded per-retailer regex.
+    const flyerSamples = report.domFindings.flyerLinks.flatMap((l) => l.samples);
+    const flyerUrlPattern =
+      report.recommended === 'pdf-api'
+        ? YamlGenerator.buildFlyerUrlPattern(flyerSamples)
+        : undefined;
 
     const extraction: DiscoveryExtractionConfig = {
       ...(report.detectedApiEndpoint ? { api_endpoint: report.detectedApiEndpoint } : {}),
+      ...(magazineHost ? { magazine_host: magazineHost } : {}),
+      ...(flyerUrlPattern ? { flyer_url_pattern: flyerUrlPattern } : {}),
       auth_type: 'none',
       auth_config: {},
       output_type: this._outputTypeFor(report.recommended),
@@ -47,9 +81,10 @@ export class YamlGenerator {
       ...(report.domFindings.lazyLoadDetected || report.domFindings.scrollDepthImages > 0
         ? { scroll_trigger: true, scroll_wait_ms: 2000, scroll_cycles: 2, scroll_steps: 10 }
         : {}),
-      ...(bestFlyerLink ? { wait_for_selector: bestFlyerLink.selector } : {}),
+      ...(waitForSelector ? { wait_for_selector: waitForSelector } : {}),
+      ...tjekFields,
       timeout_ms: 40_000,
-      navigation_strategy: 'domcontentloaded',
+      navigation_strategy: navigationStrategy,
       rate_limit_ms: 300,
       retry_attempts: 3,
       retry_initial_delay_ms: 500,
@@ -60,7 +95,10 @@ export class YamlGenerator {
     };
 
     const regions: Record<string, DiscoveryRegionEntry> = {
-      [regionCode]: { catalog_url: sourceUrl },
+      [regionCode]: {
+        catalog_url: sourceUrl,
+        ...(isSingleFlyer ? { single_flyer: true } : {}),
+      },
     };
 
     const config: GeneratedRetailerConfig = {
@@ -103,6 +141,103 @@ export class YamlGenerator {
     return { yaml, config: cleaned };
   }
 
+  // ── Smart field resolvers ──────────────────────────────────────────────────
+
+  /**
+   * Resolve wait_for_selector based on strategy:
+   *   - pdf-browser + Publitas → a#downloadAsPdf (viewer injects this after JS init)
+   *   - pdf-browser + iPaper   → #modDownloadPdfBtn
+   *   - pdf-browser (generic)  → best download-button selector from validation
+   *   - all others             → best flyer-link selector from listing page
+   */
+  private _resolveWaitForSelector(
+    report: DetectionReport,
+    allSignals: DetectionSignal[],
+  ): string | undefined {
+    if (report.recommended === 'pdf-browser') {
+      const hasPublitas = allSignals.some((s) => s.detail.includes('Publitas'));
+      if (hasPublitas) return 'a#downloadAsPdf';
+
+      const hasIPaper = allSignals.some((s) => s.detail.includes('iPaper'));
+      if (hasIPaper) return '#modDownloadPdfBtn, #modDownloadPdfListBtn';
+
+      // Generic pdf-browser — use the validated download button selector if found
+      const downloadSel = report.validatedSelectors.find(
+        (s) => s.name === 'pdf_direct' && s.passed,
+      );
+      if (downloadSel) return downloadSel.selector;
+    }
+
+    // Default: wait for the flyer-link selector on the listing page
+    const flyerSel = report.validatedSelectors.find((s) => s.name === 'flyer_links' && s.passed);
+    return flyerSel?.selector;
+  }
+
+  /**
+   * Resolve navigation_strategy:
+   *   - pdf-browser with SPA viewers (Publitas, iPaper) → networkidle
+   *   - everything else → domcontentloaded
+   */
+  private _resolveNavigationStrategy(
+    strategy: StrategyType,
+    allSignals: DetectionSignal[],
+  ): 'domcontentloaded' | 'networkidle' {
+    if (strategy !== 'pdf-browser') return 'domcontentloaded';
+    const isSpaViewer = allSignals.some(
+      (s) => s.detail.includes('Publitas') || s.detail.includes('iPaper'),
+    );
+    return isSpaViewer ? 'networkidle' : 'domcontentloaded';
+  }
+
+  /**
+   * Detect single_flyer mode: when the input URL is itself a catalog viewer
+   * (no flyer nav links found, but a download button was detected on the page).
+   * These retailers have no listing page — the catalog_url IS the viewer.
+   */
+  private _detectSingleFlyer(report: DetectionReport): boolean {
+    const noFlyerLinks = report.domFindings.flyerLinks.length === 0;
+    const hasDownloadButtons =
+      (report.downloadFindings?.downloadButtons.length ?? 0) > 0;
+    return noFlyerLinks && hasDownloadButtons;
+  }
+
+  /**
+   * Build Tjek-specific intercept fields when Tjek signals are present.
+   * Without these, the YAML is non-functional for Tjek-powered retailers.
+   */
+  private _buildTjekFields(
+    allSignals: DetectionSignal[],
+  ): Partial<DiscoveryExtractionConfig> {
+    const isTjek = allSignals.some((s) => s.detail.includes('Tjek'));
+    if (!isTjek) return {};
+    return {
+      intercept_request_pattern: 'uploads/([^/&]+)/p-1\\.webp',
+      intercept_pdf_url_template: 'https://squid-api.tjek.com/v2/catalogs/{1}/download',
+      direct_download_pattern: 'squid-api\\.tjek\\.com/v2/catalogs/[^/]+/download',
+    };
+  }
+
+  /**
+   * Extract magazine_host for iPaper retailers that serve the viewer on their
+   * own subdomain (e.g. magazine.aldi-nord.de, folhetos.continente.pt).
+   * The hostname is taken from the catalog page URL opened during exploration.
+   */
+  private _extractMagazineHost(
+    report: DetectionReport,
+    allSignals: DetectionSignal[],
+  ): string | undefined {
+    const isIPaper = allSignals.some((s) => s.detail.includes('iPaper'));
+    if (!isIPaper || !report.catalogPageUrl) return undefined;
+    try {
+      const host = new URL(report.catalogPageUrl).hostname;
+      // Only use if it's NOT the main ipaper.io domain — custom domains only
+      if (host.endsWith('.ipaper.io')) return undefined;
+      return host;
+    } catch {
+      return undefined;
+    }
+  }
+
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   private _buildSelectors(validated: ValidatedSelector[]): Record<string, string> {
@@ -135,6 +270,67 @@ export class YamlGenerator {
   }
 
   // ── Static helpers (also used by CLI) ────────────────────────────────────
+
+  /**
+   * Derives a flyer_url_pattern from ≥2 observed viewer URL samples.
+   *
+   * Finds the single path segment that varies across all samples (the slug),
+   * then generates a regex with one capture group for that segment.
+   *
+   * Returns undefined when there are fewer than 2 samples, when all samples
+   * share identical paths (no slug variation found), or when more than one
+   * segment varies (ambiguous — can't determine which is the slug).
+   *
+   * Examples:
+   *   ["/l/prospekte/sommer/ar/1234", "/l/prospekte/winter/ar/5678"]
+   *   → "/l/prospekte/([^/]+)/ar/"
+   *
+   *   ["https://leaflets.kaufland.com/de-DE/SLUG_A/ar/100",
+   *    "https://leaflets.kaufland.com/de-DE/SLUG_B/ar/200"]
+   *   → "/de-DE/([^/]+)/ar/"
+   */
+  static buildFlyerUrlPattern(samples: string[]): string | undefined {
+    if (samples.length < 2) return undefined;
+
+    const paths: string[] = [];
+    for (const s of samples) {
+      try {
+        paths.push(new URL(s).pathname);
+      } catch {
+        // Relative or malformed URL — skip
+      }
+    }
+    if (paths.length < 2) return undefined;
+
+    const segArrays = paths.map((p) => p.split('/').filter(Boolean));
+
+    // Normalise: trim all arrays to the minimum depth so a trailing slash or
+    // extra segment doesn't cause the depth-check to fail.
+    const minDepth = Math.min(...segArrays.map((a) => a.length));
+    if (minDepth < 1) return undefined;
+    const trimmed = segArrays.map((a) => a.slice(0, minDepth));
+
+    // Find indices where values differ across samples
+    const varyingIndices: number[] = [];
+    for (let i = 0; i < minDepth; i++) {
+      const values = new Set(trimmed.map((segs) => segs[i]));
+      if (values.size > 1) varyingIndices.push(i);
+    }
+
+    // Exactly one varying segment → that's the slug
+    if (varyingIndices.length !== 1) return undefined;
+
+    const slugIndex = varyingIndices[0];
+    const referenceSegs = trimmed[0];
+
+    const parts = referenceSegs.map((seg, i) => {
+      if (i === slugIndex) return '([^/]+)';
+      // Escape regex metacharacters in fixed segments
+      return seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    });
+
+    return '/' + parts.join('/');
+  }
 
   static retailerIdFromUrl(url: string): string {
     try {

@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Frame, Page } from 'playwright';
 
 export interface DownloadProbeResult {
   readonly title: string | null;
@@ -6,13 +6,17 @@ export interface DownloadProbeResult {
   readonly pdfUrl: string | null;
 }
 
+// Generic page filenames that carry no identity — use parent directory instead.
+const GENERIC_FILENAMES = /^(index\.html?|default\.html?|home\.html?|katalog\.html?|blaetterkatalog\.php)$/i;
+
 export function slugFromUrl(url: string): string {
   try {
     const parsed = new URL(url);
     const segments = parsed.pathname.split('/').filter(Boolean);
-    const lastSegment = segments.at(-1);
-    if (lastSegment) {
-      return lastSegment.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9_-]+/g, '-');
+    const last = segments.at(-1) ?? '';
+    const chosen = GENERIC_FILENAMES.test(last) ? (segments.at(-2) ?? last) : last;
+    if (chosen) {
+      return chosen.replace(/\.pdf$/i, '').replace(/[^a-zA-Z0-9_-]+/g, '-');
     }
   } catch {
     // fallback below
@@ -30,7 +34,7 @@ function toAbsoluteUrl(rawUrl: string, baseUrl: string): string {
 }
 
 export async function scanPageForPdfDownload(
-  page: Page,
+  page: Page | Frame,
   flyerPageUrl: string,
 ): Promise<DownloadProbeResult> {
   const probe = await page.evaluate(() => {
@@ -42,21 +46,38 @@ export async function scanPageForPdfDownload(
     let pdfCandidate: string | null = null;
 
     for (const node of nodes) {
+      // Use the browser-resolved .href property (respects <base> tags) rather than
+      // the raw getAttribute('href') which may be relative.
+      const href =
+        (node as HTMLAnchorElement).href ||
+        node.getAttribute('href') ||
+        node.getAttribute('data-href');
+
+      // Check the `download` attribute separately: its presence (regardless of value)
+      // means this is a download link, but its value (often a filename like "bk_.pdf")
+      // must NOT be included in keyword matching — it would match /pdf/ on every PDF link.
+      const hasDownloadAttr = node.hasAttribute('download');
+
       const text = [
         node.textContent,
         node.getAttribute('aria-label'),
         node.getAttribute('title'),
-        node.getAttribute('download'),
       ]
         .filter((value): value is string => Boolean(value))
         .join(' ')
         .toLowerCase();
 
-      const href = node.getAttribute('href') ?? node.getAttribute('data-href');
-      const looksLikeDownloadControl = keywordRegex.test(text);
-      if (looksLikeDownloadControl) {
+      if (hasDownloadAttr) {
+        // A `download` attribute means this is a download link, but we don't pick the
+        // PDF candidate here — its filename (e.g. "bk_.pdf") would match /pdf/ and we'd
+        // grab a partial PDF before we can prefer complete.pdf via the two-pass scan below.
         hasDownloadButton = true;
-        if (href && /\.pdf([?#].*)?$/i.test(href)) {
+      }
+
+      if (keywordRegex.test(text)) {
+        hasDownloadButton = true;
+        // Match .pdf URLs and also .ashx endpoints (iPaper's GetPDF.ashx handler)
+        if (href && (/\.pdf([?#].*)?$/i.test(href) || /GetPDF\.ashx/i.test(href))) {
           pdfCandidate = href;
           break;
         }
@@ -64,13 +85,14 @@ export async function scanPageForPdfDownload(
     }
 
     if (!pdfCandidate) {
-      for (const anchor of Array.from(document.querySelectorAll('a[href]'))) {
-        const href = anchor.getAttribute('href') ?? '';
-        if (/\.pdf([?#].*)?$/i.test(href)) {
-          pdfCandidate = href;
-          break;
-        }
-      }
+      // Two-pass scan: prefer "complete" PDFs (full brochure) over partial ones
+      // (e.g. Rossmann serves bk_.pdf/bk_1.pdf per side + complete.pdf for all).
+      // Use .href (browser-resolved absolute URL) not getAttribute('href').
+      const allPdfAnchors = Array.from(document.querySelectorAll('a[href]'))
+        .map(a => (a as HTMLAnchorElement).href || a.getAttribute('href') || '')
+        .filter(h => /\.pdf([?#].*)?$/i.test(h));
+      pdfCandidate =
+        allPdfAnchors.find(h => /complete/i.test(h)) ?? allPdfAnchors[0] ?? null;
     }
 
     if (!pdfCandidate) {

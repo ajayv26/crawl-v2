@@ -1,0 +1,41 @@
+retailer_id: "klaas-und-kock-de"
+display_name: "Klaas & Kock"
+strategy: "pdf-browser"
+enabled: true
+priority: 3
+schedule: "0 6 * * 1"
+
+# HOW KLAAS & KOCK WORKS:
+#   blaetterkatalog.php redirects to /kataloge/blaetterkatalog2/ (COMINTO GmbH viewer).
+#   After JS loads, the viewer surfaces the full catalog PDF as:
+#     /kataloge/blaetterkatalog2/catalogs/{kw-id}/pdf/complete.pdf  (save/download)
+#     /kataloge/blaetterkatalog2/catalogs/{kw-id}/pdf/complete_print.pdf  (print)
+#   scanPageForPdfDownload finds the complete.pdf anchor after networkidle.
+#   The page.url() post-redirect fix in PdfBrowserStrategy ensures the relative
+#   href resolves against /kataloge/blaetterkatalog2/, not blaetterkatalog.php.
+#   single_flyer: true — blaetterkatalog.php always shows the current week.
+
+extraction:
+  auth_type: "none"
+  auth_config: {}
+  output_type: "pdf"
+  selectors:
+    # Target the full-catalog PDF directly — skips page-level bk_N.pdf links.
+    # PdfBrowserStrategy short-circuits on .pdf URLs (no viewer probing needed).
+    flyer_links: "a[href*='complete.pdf']"
+  selectors_version: "2026-04-08"
+  selector_baseline_score: 1.0
+  scroll_trigger: false
+  timeout_ms: 45000
+  navigation_strategy: "networkidle"
+  rate_limit_ms: 400
+  retry_attempts: 3
+  retry_initial_delay_ms: 500
+  max_file_size_mb: 200
+  user_agent: "rotating"
+  proxy_required: false
+  proxy_pool: "none"
+
+regions:
+  de:
+    catalog_url: "https://www.klaas-und-kock.de/blaetterkatalog.php"
