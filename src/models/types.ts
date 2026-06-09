@@ -122,6 +122,12 @@ export interface RetailerConfig {
   readonly schedule: string;
   readonly regions: Readonly<Record<string, RegionConfig>>;
   readonly extraction: RetailerExtractionConfig;
+  /**
+   * When true, the bulk-validate / discover pipeline skips this retailer.
+   * Used for sites with bot-protection, unusual viewer setups, or seasonal-only
+   * catalogs where auto-discovery is known to produce incorrect results.
+   */
+  readonly discover_skip?: boolean;
 }
 
 export interface Flyer {

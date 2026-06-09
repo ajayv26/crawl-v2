@@ -14,7 +14,8 @@
     "inspect:kaufland": "ts-node --transpile-only scripts/inspect-kaufland.ts",
     "inspect": "ts-node --transpile-only scripts/inspect-site.ts",
     "bulk-test": "ts-node --transpile-only scripts/bulk-test.ts",
-    "bulk-test:crawl": "ts-node --transpile-only scripts/bulk-test.ts --crawl"
+    "bulk-test:crawl": "ts-node --transpile-only scripts/bulk-test.ts --crawl",
+    "bulk-validate": "ts-node --transpile-only src/cli/bulk-validate.ts"
   },
   "dependencies": {
     "axios": "^1.13.6",

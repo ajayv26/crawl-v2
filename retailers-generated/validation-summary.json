@@ -1,0 +1,25 @@
+{
+  "runAt": "2026-04-13T18:36:56.643Z",
+  "minPct": 95,
+  "pass": 1,
+  "warn": 0,
+  "fail": 0,
+  "errors": 0,
+  "total": 1,
+  "passRate": 100,
+  "results": [
+    {
+      "retailerId": "aldi-nord",
+      "groundTruthStrategy": "pdf-browser",
+      "detectedStrategy": "pdf-browser",
+      "matchPct": 100,
+      "status": "pass",
+      "failedFields": [],
+      "warnedFields": [
+        "navigation_strategy",
+        "scroll_trigger"
+      ]
+    }
+  ],
+  "skipped": []
+}

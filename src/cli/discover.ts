@@ -202,16 +202,27 @@ function renderValidation(v: ValidationResult): void {
 
   for (const check of v.checks) {
     const icon     = check.status === 'PASS' ? g('✔') : check.status === 'WARN' ? y('~') : r('✘');
+    const metaTag  = check.isMetaCheck ? d(' [meta]') : '';
     const label    = check.status === 'PASS' ? g(check.field.padEnd(26)) : check.status === 'WARN' ? y(check.field.padEnd(26)) : r(check.field.padEnd(26));
     const expected = d(check.expected.slice(0, 34).padEnd(36));
     const detected = c(check.detected.slice(0, 56));
-    out(`   ${icon} ${label} ${expected} ${detected}`);
+    out(`   ${icon} ${label}${metaTag} ${expected} ${detected}`);
     if (check.note) {
       out(`     ${d('↳ ' + check.note)}`);
     }
   }
 
-  out(`\n   ${verdictColour}${b(verdictIcon)}${C.reset}   ${g(String(v.passed))} passed · ${v.warned > 0 ? y(String(v.warned)) : d('0')} warned · ${v.failed > 0 ? r(String(v.failed)) : d('0')} failed  (of ${v.checks.length} checks)`);
+  // ── Match score bar ────────────────────────────────────────────────────────
+  // matchPct = (PASS + WARN) / field-checks  [meta-checks excluded]
+  // WARN = "field is present with a usable value — review before enabling"
+  // FAIL = "field value is wrong — must be fixed before enabling"
+  const pct = v.matchPct;
+  const fieldCheckCount = v.checks.filter((c) => !c.isMetaCheck).length;
+  const fieldMatched    = v.checks.filter((c) => !c.isMetaCheck && c.status !== 'FAIL').length;
+  const pctColour = pct >= 90 ? C.green : pct >= 70 ? C.yellow : C.red;
+  out(`\n   ${b('Field Match Score')}   ${confidenceBar(pct)}  ${pctColour}${pct >= 90 ? '✅ ≥ 90% target' : pct >= 70 ? '⚠  below 90% target' : '❌ well below 90% target'}${C.reset}`);
+  out(`   ${d(`${fieldMatched}/${fieldCheckCount} YAML fields usable`)}  (PASS: ${g(String(v.passed))} · WARN: ${v.warned > 0 ? y(String(v.warned)) : d('0')} · FAIL: ${v.failed > 0 ? r(String(v.failed)) : d('0')})`);
+  out(`\n   ${verdictColour}${b(verdictIcon)}${C.reset}`);
 
   if (v.verdict === 'FAIL') {
     out(`\n   ${r(b('Action required:'))} Detection diverges from ground truth.`);
@@ -310,7 +321,7 @@ async function main(): Promise<void> {
   }
 
   const elapsed  = ((Date.now() - startMs) / 1000).toFixed(1);
-  const { report, yaml } = result;
+  const { report, yaml, config: generatedConfig } = result;
 
   // ── Validate against existing YAML if one exists for this URL's domain ──────
   const retailerId  = args.retailerId ?? YamlGenerator.retailerIdFromUrl(args.url);
@@ -319,7 +330,7 @@ async function main(): Promise<void> {
   const gtValidator = new GroundTruthValidator();
   const groundTruth = gtValidator.findGroundTruth(args.url, outputDir);
   const validation: ValidationResult | undefined = groundTruth
-    ? gtValidator.validate(report, groundTruth.config, groundTruth.file)
+    ? gtValidator.validate(report, groundTruth.config, groundTruth.file, generatedConfig)
     : undefined;
 
   renderHeader(args.url, report, elapsed);

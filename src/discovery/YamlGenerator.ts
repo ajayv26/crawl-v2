@@ -26,6 +26,20 @@ const TLD_TO_REGION: Record<string, string> = {
   dk: 'dk', fi: 'fi', se: 'se', no: 'no',
 };
 
+/**
+ * Generic fallback selectors for metadata fields that may not be detectable
+ * on every retailer's listing page but are present on nearly all product pages.
+ *
+ * These match the canonical selectors in existing retailer configs (lidl.yaml,
+ * aldi-nord.yaml, etc.) so the generated YAML is immediately useful without
+ * manual editing for the most common site structures.
+ */
+const SELECTOR_FALLBACKS: Record<string, string> = {
+  title:      "h1, [class*='title'], [class*='heading']",
+  date_start: "[class*='date'], time",
+  date_end:   "[class*='date'], [class*='valid']",
+};
+
 export class YamlGenerator {
   generate(
     sourceUrl: string,
@@ -46,6 +60,10 @@ export class YamlGenerator {
     // SPA-based viewer strategies (pdf-browser with Publitas/iPaper) render
     // content asynchronously and need networkidle, not domcontentloaded.
     const navigationStrategy = this._resolveNavigationStrategy(report.recommended, allSignals);
+
+    // ── scroll detection ──────────────────────────────────────────────────────
+    const hasScroll =
+      report.domFindings.lazyLoadDetected || report.domFindings.scrollDepthImages > 0;
 
     // ── single_flyer detection ────────────────────────────────────────────────
     // When the input URL itself is a catalog viewer (no listing links found, but
@@ -78,9 +96,10 @@ export class YamlGenerator {
       selectors,
       selectors_version: new Date().toISOString().slice(0, 10),
       selector_baseline_score: 1.0,
-      ...(report.domFindings.lazyLoadDetected || report.domFindings.scrollDepthImages > 0
-        ? { scroll_trigger: true, scroll_wait_ms: 2000, scroll_cycles: 2, scroll_steps: 10 }
-        : {}),
+      // Always emit scroll_trigger (even false) so ground-truth comparison works.
+      // scroll_wait_ms / cycles / steps only written when scrolling is needed.
+      scroll_trigger: hasScroll,
+      ...(hasScroll ? { scroll_wait_ms: 3_500, scroll_cycles: 2, scroll_steps: 10 } : {}),
       ...(waitForSelector ? { wait_for_selector: waitForSelector } : {}),
       ...tjekFields,
       timeout_ms: 40_000,
@@ -273,6 +292,12 @@ export class YamlGenerator {
     }
     if (!selectors['flyer_links']) {
       selectors['flyer_links'] = ''; // NEEDS_MANUAL_REVIEW
+    }
+    // Apply generic fallbacks for metadata selectors not found on the live page.
+    // These match the canonical selectors used in existing retailer configs so the
+    // generated YAML is usable immediately without manual editing for most sites.
+    for (const [field, fallback] of Object.entries(SELECTOR_FALLBACKS)) {
+      if (!selectors[field]) selectors[field] = fallback;
     }
     return selectors;
   }

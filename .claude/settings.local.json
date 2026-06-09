@@ -98,7 +98,9 @@
       "Bash(rm -rf scripts/)",
       "Bash(ls:*)",
       "Bash(grep -E '\\\\.\\(png|json\\)$')",
-      "Bash(wc:*)"
+      "Bash(wc:*)",
+      "Bash(curl:*)",
+      "Bash(tee /tmp/bulk-validate-output.txt)"
     ]
   }
 }
